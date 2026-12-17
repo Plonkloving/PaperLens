@@ -1,0 +1,17 @@
+{
+  "id": "local.citation-check",
+  "name": "引用元数据完整性核查",
+  "version": "1.0.0",
+  "description": "process 模式示例技能：以子进程方式读取任务 JSON，核查每篇论文的标题、作者、年份、DOI/arXiv 与摘要等引用元数据是否齐全，并输出 Markdown 核对表。",
+  "mode": "process",
+  "enabled": true,
+  "paperReading": true,
+  "appliesTo": ["single:template1", "single:template2", "compare"],
+  "priority": 40,
+  "timeoutSeconds": 30,
+  "tags": ["paper", "citation", "metadata", "论文", "引用"],
+  "command": "check_citations.py",
+  "args": [],
+  "env": {},
+  "passLlmEnv": false
+}

@@ -1,0 +1,12 @@
+{
+  "id": "builtin.evidence-audit",
+  "name": "实证核验与开源审查",
+  "version": "1.0.0",
+  "description": "审稿式真实性验证：区分论文声明与可验证事实，核对开源代码/权重/数据、实验设置完整性、数值自洽性与可比性边界。",
+  "mode": "prompt",
+  "enabled": true,
+  "paperReading": true,
+  "appliesTo": ["single:template1", "single:template2", "compare"],
+  "priority": 20,
+  "tags": ["paper", "evidence", "reproducibility", "论文", "真实性", "开源"]
+}

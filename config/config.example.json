@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "model": {
+    "presetId": "mock",
+    "baseUrl": "mock://demo",
+    "model": "mock-analyst",
+    "apiKeyProtected": "",
+    "temperature": 0.2,
+    "maxTokens": 4096,
+    "timeoutSeconds": 180,
+    "maxInputChars": 48000
+  },
+  "analysis": {
+    "useSkills": true,
+    "maxChunks": 8,
+    "retryCount": 2
+  },
+  "skills": {
+    "enableInstalledSkills": true,
+    "disabledSkillIds": [],
+    "extraRoots": []
+  }
+}

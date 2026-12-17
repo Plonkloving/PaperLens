@@ -1,0 +1,24 @@
+# Build outputs
+bin/
+obj/
+dist/
+out/
+*.user
+*.suo
+.vs/
+.idea/
+
+# Local verification / runtime data (never commit user data or secrets)
+.verify-data/
+data/
+**/config.json
+**/config.json.corrupt-*
+**/tasks.json
+**/templates-local/
+logs/
+exports/
+*.tmp
+
+# OS files
+Thumbs.db
+.DS_Store

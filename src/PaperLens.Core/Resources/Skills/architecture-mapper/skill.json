@@ -1,0 +1,12 @@
+{
+  "id": "builtin.architecture-mapper",
+  "name": "架构图与张量流重绘",
+  "version": "1.0.0",
+  "description": "依据原文重绘 Mermaid 架构图，并逐阶段给出输入输出形状、来源去向与特征变化。",
+  "mode": "prompt",
+  "enabled": true,
+  "paperReading": true,
+  "appliesTo": ["single:template2"],
+  "priority": 30,
+  "tags": ["paper", "architecture", "diagram", "论文", "架构图", "张量"]
+}
