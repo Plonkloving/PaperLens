@@ -20,7 +20,11 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\Templates\*.md" />
+    <EmbeddedResource Include="Resources\Prompts\*.md" />
     <EmbeddedResource Include="Resources\Skills\**\*.*" />
+    <EmbeddedResource Include="Resources\CcfaSkills\ccfa-pack.json" />
+    <EmbeddedResource Include="Resources\CcfaSkills\LICENSE" />
+    <EmbeddedResource Include="Resources\Updates\release_public.pem" />
   </ItemGroup>
 
 </Project>

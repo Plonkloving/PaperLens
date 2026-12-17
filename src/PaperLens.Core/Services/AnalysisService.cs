@@ -161,11 +161,13 @@ public sealed class AnalysisService
             UsedSkills = selection.Results.Select(r => r.Skill.Id).ToList(),
             SkillNotes = selection.Notes,
             PromptTokens = promptTokens,
-            CompletionTokens = completionTokens
+            CompletionTokens = completionTokens,
+            CcfaPackVersion = tplId == TemplateIds.Custom ? null : _templates.PackVersion,
+            CcfaSkills = tplId == TemplateIds.Custom ? new List<string>() : _templates.GetCcfaSkills(tplId).ToList()
         };
         await _results.SaveAsync(record, markdown, ct);
         Report(progress, 100, "已保存分析结果");
-        _log.Info($"单篇分析完成：{record.DisplayTitle}｜{tplName}｜chars={record.InputChars}｜chunks={chunkCount}｜duration={record.DurationMs}ms｜mock={record.IsMock}");
+        _log.Info($"单篇分析完成：{record.DisplayTitle}｜{tplName}｜chars={record.InputChars}｜chunks={chunkCount}｜duration={record.DurationMs}ms｜mock={record.IsMock}｜ccfa={record.CcfaPackVersion ?? "-"}");
         return record;
     }
 
@@ -262,11 +264,13 @@ public sealed class AnalysisService
             SkillNotes = selection.Notes,
             PromptTokens = resp.PromptTokens,
             CompletionTokens = resp.CompletionTokens,
-            SourceResultIds = ids
+            SourceResultIds = ids,
+            CcfaPackVersion = _templates.PackVersion,
+            CcfaSkills = _templates.GetCcfaSkills("compare").ToList()
         };
         await _results.SaveAsync(record, markdown, ct);
         Report(progress, 100, "已保存对比结果");
-        _log.Info($"多篇对比完成：{record.DisplayTitle}｜sources={ids.Count}｜chars={record.InputChars}｜duration={record.DurationMs}ms｜mock={record.IsMock}");
+        _log.Info($"多篇对比完成：{record.DisplayTitle}｜sources={ids.Count}｜chars={record.InputChars}｜duration={record.DurationMs}ms｜mock={record.IsMock}｜ccfa={record.CcfaPackVersion ?? "-"}");
         return record;
     }
 

@@ -66,7 +66,7 @@ public sealed class CompareView : BaseView
         _methodBox = new Border
         {
             IsVisible = false,
-            BackgroundColor = Color.FromArgb("#F7F9FA"),
+            BackgroundColor = Ui.CodeBg,
             Stroke = Ui.Line,
             StrokeThickness = 1,
             StrokeShape = new RoundRectangle { CornerRadius = 8 },

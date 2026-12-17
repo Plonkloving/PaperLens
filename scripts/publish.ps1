@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     Reproducible publish script for PaperLens (Windows x64, self-contained, unpackaged).
@@ -9,6 +9,10 @@
       - .NET 8 self-contained (win-x64)
       - Windows App SDK self-contained (no MSIX packaging, no runtime installer needed)
       - WindowsPackageType=None
+
+    It also publishes the standalone updater (src/PaperLens.Updater) as a single-file
+    executable and copies PaperLens.Updater.exe next to PaperLens.exe, because in-app
+    updates hand off to that updater after the main window closes.
 
     Prerequisites:
       - .NET 8 SDK (8.0.x) on PATH
@@ -43,6 +47,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root "src\PaperLens.App\PaperLens.App.csproj"
+$updaterProject = Join-Path $root "src\PaperLens.Updater\PaperLens.Updater.csproj"
 
 function Fail([string]$message) {
     Write-Host "[publish] ERROR: $message" -ForegroundColor Red
@@ -57,6 +62,7 @@ if ([string]::IsNullOrWhiteSpace($Output)) {
 $Output = [System.IO.Path]::GetFullPath($Output)
 
 if (-not (Test-Path -LiteralPath $project)) { Fail "Project file not found: $project" }
+if (-not (Test-Path -LiteralPath $updaterProject)) { Fail "Updater project file not found: $updaterProject" }
 
 $dotnetCmd = Get-Command dotnet -ErrorAction SilentlyContinue
 if (-not $dotnetCmd) {
@@ -98,6 +104,43 @@ if ($LASTEXITCODE -ne 0) { Fail "dotnet publish failed with exit code $LASTEXITC
 $exe = Join-Path $Output "PaperLens.exe"
 if (-not (Test-Path -LiteralPath $exe)) { Fail "Publish completed but PaperLens.exe was not found at $exe" }
 
+# Publish the standalone updater (single-file, trimmed) and copy only the exe.
+$updaterStage = Join-Path $root ("out\updater-stage\{0}-{1}" -f $Configuration, $Runtime)
+if (Test-Path -LiteralPath $updaterStage) {
+    Remove-Item -LiteralPath $updaterStage -Recurse -Force
+}
+New-Item -ItemType Directory -Path $updaterStage -Force | Out-Null
+try {
+    $updaterArgs = @(
+        "publish", $updaterProject,
+        "-c", $Configuration,
+        "-r", $Runtime,
+        "--self-contained", "true",
+        "-p:PublishSingleFile=true",
+        "-p:PublishTrimmed=true",
+        "-o", $updaterStage
+    )
+    Write-Host "[publish] Updater    : dotnet $($updaterArgs -join ' ')"
+    & dotnet @updaterArgs
+    if ($LASTEXITCODE -ne 0) { Fail "dotnet publish for PaperLens.Updater failed with exit code $LASTEXITCODE" }
+
+    $updaterBuilt = Join-Path $updaterStage "PaperLens.Updater.exe"
+    if (-not (Test-Path -LiteralPath $updaterBuilt)) {
+        Fail "Updater publish completed but PaperLens.Updater.exe was not found at $updaterBuilt"
+    }
+    $updaterDest = Join-Path $Output "PaperLens.Updater.exe"
+    Copy-Item -LiteralPath $updaterBuilt -Destination $updaterDest -Force
+    if (-not (Test-Path -LiteralPath $updaterDest)) { Fail "Failed to copy PaperLens.Updater.exe to $updaterDest" }
+} finally {
+    if (Test-Path -LiteralPath $updaterStage) {
+        Remove-Item -LiteralPath $updaterStage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if (-not (Test-Path -LiteralPath (Join-Path $Output "PaperLens.Updater.exe"))) {
+    Fail "PaperLens.Updater.exe is missing from $Output"
+}
+
 $files = @(Get-ChildItem -LiteralPath $Output -Recurse -File)
 $totalBytes = ($files | Measure-Object -Property Length -Sum).Sum
 $totalMb = [math]::Round($totalBytes / 1MB, 1)
@@ -105,6 +148,7 @@ $totalMb = [math]::Round($totalBytes / 1MB, 1)
 Write-Host ""
 Write-Host "[publish] Publish succeeded."
 Write-Host ("[publish] Exe        : {0} ({1:N0} bytes)" -f $exe, (Get-Item -LiteralPath $exe).Length)
+Write-Host ("[publish] Updater    : {0} ({1:N0} bytes)" -f (Join-Path $Output "PaperLens.Updater.exe"), (Get-Item -LiteralPath (Join-Path $Output "PaperLens.Updater.exe")).Length)
 Write-Host ("[publish] Output size: {0} files, {1} MB" -f $files.Count, $totalMb)
 Write-Host "[publish] Next step  : `"$exe`" --data-dir `"$env:LOCALAPPDATA\PaperLens`""
 exit 0

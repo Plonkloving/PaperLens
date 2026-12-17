@@ -82,26 +82,38 @@ internal static partial class Program
         Check("对比提示词默认文件已释放到数据目录", File.Exists(Path.Combine(c.Paths.TemplatesDir, "compare.md")));
 
         var t1 = c.Templates.GetTemplate(TemplateIds.Template1);
-        Check("模板一名称与描述完整", t1.Name.Contains("模板一") && t1.Description.Contains("消融实验"));
-        Check("模板一覆盖六项核心要求",
-            t1.Prompt.Contains("数据集与基准") && t1.Prompt.Contains("基础模型及改进方式") &&
-            t1.Prompt.Contains("已知技术的原理与实现") && t1.Prompt.Contains("真实性验证") &&
-            t1.Prompt.Contains("消融实验对照表") && t1.Prompt.Contains("局限性与未来方向") && t1.Prompt.Contains("论文概览"));
-        Check("模板一要求证据等级与来源定位", t1.Prompt.Contains("[A 原文明确]") && t1.Prompt.Contains("来源定位"));
+        Check("模板一名称与描述完整", t1.Name.Contains("模板一") && t1.Description.Contains("CCFA"), $"name={t1.Name}, desc={t1.Description}");
+        Check("模板一覆盖 CCFA 审读九节与主张—证据矩阵",
+            t1.Prompt.Contains("CCFA-Skills v0.13.0") &&
+            new[]
+            {
+                "## 1. 审读范围与材料核验", "## 2. 总体结论与关键理由", "## 3. 摘要、问题与贡献拆解",
+                "## 4. 方法机制与主张—证据矩阵", "## 5. 实验、证明与可复核性", "## 6. 主要问题与严重程度",
+                "## 7. 新颖性与相关工作定位", "## 8. 作者关键问题与复现要点", "## 9. 原文依据索引"
+            }.All(h => t1.Prompt.Contains(h)));
+        Check("模板一要求证据等级与来源定位", t1.Prompt.Contains("[A 原文明确]") && t1.Prompt.Contains("[B 表格计算]") &&
+                                          t1.Prompt.Contains("[C 推断]") && t1.Prompt.Contains("[D 未说明]") && t1.Prompt.Contains("原文定位"));
 
         var t2 = c.Templates.GetTemplate(TemplateIds.Template2);
-        Check("模板二在模板一基础上追加架构图与阶段表",
-            t2.Prompt.Contains("数据集与基准") && t2.Prompt.Contains("模型架构图（Mermaid）") &&
-            t2.Prompt.Contains("各阶段输入输出与特征变化表") && t2.Prompt.Contains("消融实验对照表"));
-        Check("模板二要求 mermaid 围栏", t2.Prompt.Contains("```mermaid"));
-        Check("模板二要求明确各阶段输入输出与特征变化", t2.Prompt.Contains("输入") && t2.Prompt.Contains("输出") && t2.Prompt.Contains("特征变化"));
+        Check("模板二在模板一基础上追加架构图、阶段表与复现蓝图",
+            t2.Prompt.Contains("CCFA-Skills v0.13.0") && t2.Prompt.Contains("审读范围与材料核验") &&
+            t2.Prompt.Contains("模型架构图（Mermaid）") && t2.Prompt.Contains("各阶段输入输出与特征变化表") &&
+            t2.Prompt.Contains("复现实验蓝图"), "template2.md 缺少预期章节");
+        Check("模板二要求 mermaid 代码块", t2.Prompt.Contains("`mermaid` 代码块") && t2.Prompt.Contains("flowchart"));
+        Check("模板二要求明确各阶段输入输出与特征变化", t2.Prompt.Contains("输入（含形状）") && t2.Prompt.Contains("输出（含形状）") && t2.Prompt.Contains("特征变化与作用"));
 
         var cmp = await c.Templates.GetComparePromptAsync();
-        Check("对比提示词复用跨论文对比方法",
-            cmp.Contains("对比方法") && cmp.Contains("对比范围与口径说明") && cmp.Contains("逐维度横向比较") &&
-            cmp.Contains("共识") && cmp.Contains("分歧") && cmp.Contains("性能可比性") &&
-            cmp.Contains("关键差异与依据索引表") && cmp.Contains("综合结论"), "compare.md 缺少预期章节");
-        Check("对比提示词禁止跨口径直接横比并保留原文依据", cmp.Contains("口径") && cmp.Contains("依据"));
+        Check("对比提示词复用 CCFA 跨论文对比方法",
+            cmp.Contains("CCFA-Skills v0.13.0") && cmp.Contains("对比范围与冻结的对比契约") && cmp.Contains("总体对比结论") &&
+            cmp.Contains("主张、问题与方法机制对齐") && cmp.Contains("证据与实验可比性矩阵") && cmp.Contains("关键差异与不可比项") &&
+            cmp.Contains("问题与差异台账") && cmp.Contains("置信度与可比性说明") && cmp.Contains("研究启示与后续核验建议") &&
+            cmp.Contains("原文依据索引"), "compare.md 缺少预期章节");
+        Check("对比提示词要求相对比较/绝对成熟度分开并标注不可比",
+            cmp.Contains("相对比较") && cmp.Contains("绝对成熟度") && cmp.Contains("不可比") && cmp.Contains("冻结"));
+        Check("模板归属 CCFA 技能清单", c.Templates.GetCcfaSkills(TemplateIds.Template1).Contains("ccf-paper-reviewer") &&
+                                     c.Templates.GetCcfaSkills(TemplateIds.Template2).Contains("ccf-visual-composer") &&
+                                     c.Templates.GetCcfaSkills("compare").Contains("ccf-integrity-auditor") &&
+                                     c.Templates.GetCcfaSkills(TemplateIds.Custom).Count == 0);
 
         var custom = c.Templates.GetTemplate(TemplateIds.Custom);
         Check("自定义模板无内置提示词", custom.Id == "custom" && custom.Prompt == "" && !custom.IsBuiltIn);
@@ -111,9 +123,20 @@ internal static partial class Program
         var original = File.ReadAllText(t1Path, Encoding.UTF8);
         File.WriteAllText(t1Path, "# 自定义覆盖模板\n\n输出标记：【模板覆盖生效】", new UTF8Encoding(false));
         Check("数据目录 template1.md 可覆盖内置模板", c.Templates.GetTemplate(TemplateIds.Template1).Prompt.Contains("模板覆盖生效"));
+        Check("自定义模板在状态中被标记为 customized", c.Templates.GetStatus(TemplateIds.Template1).IsCustomized &&
+                                              c.Templates.GetStatus(TemplateIds.Template1).Footer.Contains("已自定义"));
+        var restored = c.Templates.RestoreDefault(TemplateIds.Template1);
+        Check("恢复默认后重新读取 CCFA 模板内容且自定义版本已备份",
+            c.Templates.GetTemplate(TemplateIds.Template1).Prompt.Contains("审读范围与材料核验") &&
+            restored.Status == "default" && !string.IsNullOrEmpty(restored.BackupFile) &&
+            File.Exists(Path.Combine(c.Paths.TemplatesDir, restored.BackupFile!)) &&
+            File.ReadAllText(Path.Combine(c.Paths.TemplatesDir, restored.BackupFile!), Encoding.UTF8).Contains("模板覆盖生效"),
+            $"backup={restored.BackupFile}");
+        Check("RestoreDefault 写入 *.custom-backup-*.md 备份",
+            Directory.GetFiles(c.Paths.TemplatesDir, "template1.custom-backup-*.md").Length == 1);
         File.WriteAllText(t1Path, original, new UTF8Encoding(false));
-        Check("恢复后重新读取内置模板内容", c.Templates.GetTemplate(TemplateIds.Template1).Prompt.Contains("数据集与基准"));
-        Check("PreviewTemplate 返回模板全文", c.Templates.PreviewTemplate(TemplateIds.Template2).Contains("模型架构图"));
+        Check("恢复后重新读取内置模板内容", c.Templates.GetTemplate(TemplateIds.Template1).Prompt.Contains("审读范围与材料核验"));
+        Check("PreviewTemplate 返回模板全文", c.Templates.PreviewTemplate(TemplateIds.Template2).Contains("模型架构图（Mermaid）"));
         Check("未知模板 id 回退为自定义", c.Templates.GetTemplate("nope").Id == "custom");
     }
 

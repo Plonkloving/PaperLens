@@ -20,6 +20,8 @@ internal sealed class HttpResp
 {
     public int Status = 200;
     public string Body = "";
+    /// <summary>非空时按原始字节发送响应体（用于签名、更新包等二进制内容，避免 UTF-8 文本编解码破坏字节）。</summary>
+    public byte[]? BodyBytes;
     public string ContentType = "application/json";
     public string? RetryAfter;
 }
@@ -114,7 +116,7 @@ internal sealed class MiniHttpServer : IDisposable
                 var index = Interlocked.Increment(ref _calls) - 1;
                 lock (_requests) _requests.Add(req);
                 var resp = _handler(req, index);
-                var bodyBytes = Encoding.UTF8.GetBytes(resp.Body ?? "");
+                var bodyBytes = resp.BodyBytes ?? Encoding.UTF8.GetBytes(resp.Body ?? "");
                 var sb = new StringBuilder();
                 sb.Append("HTTP/1.1 ").Append(resp.Status).Append(' ').Append(resp.Status == 200 ? "OK" : "Error").Append("\r\n");
                 sb.Append("Content-Type: ").Append(resp.ContentType ?? "application/json").Append("\r\n");

@@ -19,5 +19,26 @@
     "enableInstalledSkills": true,
     "disabledSkillIds": [],
     "extraRoots": []
+  },
+  "notes": {
+    "autoSaveResultOnOpen": false,
+    "maxTitleChars": 120
+  },
+  "sync": {
+    "enabled": false,
+    "provider": "baidunetdisk",
+    "appName": "PaperLens",
+    "appKey": "",
+    "appSecretKeyProtected": "",
+    "redirectUri": "oob",
+    "conflictPolicy": "keepBoth",
+    "autoSync": true,
+    "maxRetries": 4,
+    "syncAfterAnalysis": false
+  },
+  "update": {
+    "checkOnStartup": true,
+    "repository": "Plonkloving/PaperLens",
+    "manifestUrl": ""
   }
 }

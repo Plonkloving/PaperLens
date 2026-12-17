@@ -23,29 +23,12 @@ internal static partial class Program
         var cfg = c.Config.Load();
         var list = await c.Skills.LoadSkillsAsync(cfg);
         var builtin = list.Where(s => s.Origin == SkillService.OriginBuiltin).ToList();
-        Check("扫描到 3 个系统内置技能", builtin.Count == 3 && builtin.All(s => s.IsPaperReading && s.Enabled && s.Mode == "prompt"),
+        Check("v1.0.0 旧内置技能已移除（不再扫描到 builtin.*）", builtin.Count == 0,
             string.Join(",", list.Select(s => s.Id + ":" + s.Origin)));
-        Check("内置技能 ID 完整", new[] { "builtin.benchmark-focus", "builtin.evidence-audit", "builtin.architecture-mapper" }.All(id => list.Any(s => s.Id == id)));
-        Check("内置技能 SKILL.md 正文已加载", builtin.All(s => s.PromptText.Length > 50 && s.Description.Length > 0));
+        Check("v1.0.0 内置技能目录已从工作区清理",
+            SkillService.LegacyBuiltinFolderNames.All(f => !Directory.Exists(Path.Combine(c.Paths.BuiltinSkillsDir, f))));
+        Check("默认提示词来源为 CCFA 技能包", c.Templates.PackVersion == "0.13.0" && c.Templates.PackAttribution.Contains("CCFA-Skills"));
 
-        var builtinOrder = c.Skills.SelectSkills(cfg, TaskType.SingleAnalysis, TemplateIds.Template2)
-            .Where(s => s.Origin == SkillService.OriginBuiltin).Select(s => s.Id).ToList();
-        Check("技能按优先级排序（benchmark 10 → evidence 20 → architecture 30）",
-            builtinOrder.SequenceEqual(new[] { "builtin.benchmark-focus", "builtin.evidence-audit", "builtin.architecture-mapper" }),
-            string.Join(",", builtinOrder));
-
-        var sel1 = c.Skills.SelectSkills(cfg, TaskType.SingleAnalysis, TemplateIds.Template1).Select(s => s.Id).ToList();
-        Check("模板一只选 benchmark 与 evidence，不选 architecture-mapper",
-            sel1.Contains("builtin.benchmark-focus") && sel1.Contains("builtin.evidence-audit") && !sel1.Contains("builtin.architecture-mapper"),
-            string.Join(",", sel1));
-        var sel2 = c.Skills.SelectSkills(cfg, TaskType.SingleAnalysis, TemplateIds.Template2).Select(s => s.Id).ToList();
-        Check("模板二额外选入 architecture-mapper", sel2.Contains("builtin.architecture-mapper"), string.Join(",", sel2));
-        var selCmp = c.Skills.SelectSkills(cfg, TaskType.Comparison, AnalysisService.CompareTemplateId).Select(s => s.Id).ToList();
-        Check("多篇对比选 benchmark 与 evidence，不选 architecture-mapper",
-            selCmp.Contains("builtin.benchmark-focus") && selCmp.Contains("builtin.evidence-audit") && !selCmp.Contains("builtin.architecture-mapper"),
-            string.Join(",", selCmp));
-        var selCustomBuiltin = c.Skills.SelectSkills(cfg, TaskType.SingleAnalysis, TemplateIds.Custom).Where(s => s.Origin == SkillService.OriginBuiltin).ToList();
-        Check("自定义提示词不触发模板专属内置技能", selCustomBuiltin.Count == 0);
         Check("MatchesTask 支持 single / single:templateX / compare 规则",
             SkillService.MatchesTask(new SkillDefinition { IsPaperReading = true, AppliesTo = new() { "single" } }, TaskType.SingleAnalysis, "custom") &&
             SkillService.MatchesTask(new SkillDefinition { IsPaperReading = true, AppliesTo = new() { "single:template2" } }, TaskType.SingleAnalysis, "template2") &&
@@ -77,19 +60,14 @@ internal static partial class Program
             Skip("本机已安装技能识别", "~/.workbuddy-ai/skills 下未发现已安装技能");
         }
 
-        // ---- 禁用
-        var cfgDis = c.Config.Load();
-        cfgDis.Skills.DisabledSkillIds.Add("builtin.benchmark-focus");
-        var afterDis = c.Skills.LoadSkills(cfgDis);
-        Check("DisabledSkillIds 中的技能被标记为禁用", afterDis.Any(s => s.Id == "builtin.benchmark-focus" && !s.Enabled));
-        Check("禁用技能不参与任务选择", c.Skills.SelectSkills(cfgDis, TaskType.SingleAnalysis, TemplateIds.Template2).All(s => s.Id != "builtin.benchmark-focus"));
-
         // ---- 额外目录：prompt 模式、process 模式与失败示例
         var extraRoot = Path.Combine(c.Root, "extra-skills");
         var citeDir = Path.Combine(extraRoot, "citation-checker");
+        var nomodeDir = Path.Combine(extraRoot, "no-mode-prompt");
         var echoDir = Path.Combine(extraRoot, "proc-echo");
         var failDir = Path.Combine(extraRoot, "proc-fail");
         Directory.CreateDirectory(citeDir);
+        Directory.CreateDirectory(nomodeDir);
         Directory.CreateDirectory(echoDir);
         Directory.CreateDirectory(failDir);
 
@@ -116,6 +94,24 @@ internal static partial class Program
             # 引文与出处核验
 
             【引文核验标记】对每条关键数字与结论，检查是否标注了原文位置（章节/表号/图号/公式号）；未标注的写明“出处缺失”。
+            """, new UTF8Encoding(false));
+
+        await File.WriteAllTextAsync(Path.Combine(nomodeDir, "skill.json"), """
+            {
+              "id": "extra.no-mode",
+              "name": "省略 mode 的提示词技能",
+              "version": "1.0.0",
+              "description": "未声明 mode 时应默认按 prompt 模式处理。",
+              "enabled": true,
+              "paperReading": true,
+              "appliesTo": ["single:template1"],
+              "priority": 8
+            }
+            """, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(Path.Combine(nomodeDir, "SKILL.md"), """
+            # 省略 mode 的提示词技能
+
+            【无模式标记】默认按 prompt 模式加载。
             """, new UTF8Encoding(false));
 
         await File.WriteAllTextAsync(Path.Combine(echoDir, "skill.json"), """
@@ -181,8 +177,23 @@ internal static partial class Program
         var procFail = listEx.FirstOrDefault(s => s.Id == "extra.proc-fail");
         Check("解析 process 模式技能字段", procEcho is not null && procEcho.Mode == "process" && procEcho.Command == "echo_skill.py" && procEcho.PassLlmEnv && procEcho.Origin == SkillService.OriginExtra,
             procEcho is null ? "null" : $"mode={procEcho.Mode}, cmd={procEcho.Command}");
-        Check("未指定 mode 的技能默认按 prompt 模式处理",
-            listEx.Where(s => s.Origin == SkillService.OriginBuiltin).All(s => s.Mode == "prompt"));
+        var noMode = listEx.FirstOrDefault(s => s.Id == "extra.no-mode");
+        Check("未指定 mode 的技能默认按 prompt 模式处理", noMode is not null && noMode.Mode == "prompt" && noMode.PromptText.Contains("【无模式标记】"),
+            noMode is null ? "未加载 extra.no-mode" : $"mode={noMode.Mode}, promptLen={noMode.PromptText.Length}");
+        Check("prompt 模式额外技能按优先级排序（citation 5 → no-mode 8）",
+            selT1Ex.Where(s => s.Origin == SkillService.OriginExtra).Select(s => s.Id).SequenceEqual(new[] { "extra.citation-checker", "extra.no-mode" }),
+            string.Join(",", selT1Ex.Select(s => s.Id)));
+
+        // ---- 禁用额外技能
+        var cfgDis = c.Config.Load();
+        cfgDis.Skills.DisabledSkillIds.Add("extra.citation-checker");
+        c.Config.Save(cfgDis);
+        var afterDis = c.Skills.LoadSkills(c.Config.Load());
+        Check("DisabledSkillIds 中的技能被标记为禁用", afterDis.Any(s => s.Id == "extra.citation-checker" && !s.Enabled));
+        Check("禁用技能不参与任务选择", c.Skills.SelectSkills(c.Config.Load(), TaskType.SingleAnalysis, TemplateIds.Template1).All(s => s.Id != "extra.citation-checker"));
+        var cfgRe = c.Config.Load();
+        cfgRe.Skills.DisabledSkillIds = new List<string>();
+        c.Config.Save(cfgRe);
 
         var python = FindPython();
         if (python is null)
@@ -218,11 +229,12 @@ internal static partial class Program
             var runAll = await c.Skills.RunForTaskAsync(loaded, ctx);
             Check("RunForTaskAsync 汇总成功技能且单个失败仅记为警告",
                 runAll.Results.Any(r => r.Skill.Id == "extra.proc-echo") &&
-                runAll.Results.Any(r => r.Skill.Origin == SkillService.OriginBuiltin) &&
-                runAll.Warnings.Any(w => w.Contains("外部进程失败示例")),
+                !runAll.Results.Any(r => r.Skill.Id == "extra.proc-fail") &&
+                runAll.Warnings.Any(w => w.Contains("外部进程失败示例") && w.Contains("退出码 3") && w.Contains("boom-detail")),
                 string.Join(" | ", runAll.Warnings));
             Check("SkillSelection.Notes 汇总已调用技能与未生效技能",
-                (runAll.Notes ?? "").Contains("已调用") && (runAll.Notes ?? "").Contains("未生效"), runAll.Notes);
+                (runAll.Notes ?? "").Contains("已调用") && (runAll.Notes ?? "").Contains("未生效") && (runAll.Notes ?? "").Contains("外部进程回声示例"),
+                runAll.Notes);
         }
 
         // 清理额外目录配置，避免影响后续分析断言
@@ -262,41 +274,56 @@ internal static partial class Program
             r1.PaperIds.SequenceEqual(new[] { c.TxtPaper.Id }) && r1.Model.Contains("mock") && r1.IsMock &&
             r1.InputChars == c.TxtPaper.FullText.Length && r1.EndpointHost == "mock://local" && r1.ChunkCount == 0,
             $"kind={r1.Kind}; tpl={r1.TemplateId}; model={r1.Model}; chars={r1.InputChars}/{c.TxtPaper.FullText.Length}");
+        Check("模板一记录 CCFA 包版本与来源技能",
+            r1.CcfaPackVersion == "0.13.0" && r1.CcfaSkills.Count == 5 &&
+            r1.CcfaSkills.Contains("ccf-paper-reviewer") && r1.CcfaSkills.Contains("ccf-humanization") &&
+            r1.CcfaSkills.Contains("ccf-common") && r1.CcfaSkills.Contains("ccf-integrity-auditor") &&
+            r1.CcfaSkills.Contains("ccf-experiment-designer"),
+            $"ver={r1.CcfaPackVersion}; skills={string.Join(",", r1.CcfaSkills)}");
         var b1 = await c.Results.GetAsync(r1.Id);
         Check("结果持久化：meta.json 与 content.md 均存在",
             b1 is not null && File.Exists(Path.Combine(c.Paths.ResultsDir, r1.Id, "meta.json")) && File.Exists(Path.Combine(c.Paths.ResultsDir, r1.Id, "content.md")));
         var diskMd = await File.ReadAllTextAsync(Path.Combine(c.Paths.ResultsDir, r1.Id, "content.md"));
         Check("content.md 与结果库读取内容一致", b1 is not null && b1.Markdown.Trim() == diskMd.Trim() && b1.Record.Id == r1.Id);
-        Check("模板一正文包含全部核心章节",
+        Check("模板一正文包含全部 CCFA 审读章节",
             b1 is not null && new[]
             {
-                "论文概览与问题设定", "数据集与基准", "基础模型及改进方式", "已知技术的原理与实现",
-                "真实性验证", "消融实验对照表", "局限性与未来方向"
-            }.All(h => b1.Markdown.Contains(h)),
+                "## 1. 审读范围与材料核验", "## 2. 总体结论与关键理由", "## 3. 摘要、问题与贡献拆解",
+                "## 4. 方法机制与主张—证据矩阵", "## 5. 实验、证明与可复核性", "## 6. 主要问题与严重程度",
+                "## 7. 新颖性与相关工作定位", "## 8. 作者关键问题与复现要点", "## 9. 原文依据索引"
+            }.All(h => b1.Markdown.Contains(h)) && b1.Markdown.Contains("[A 原文明确]") && b1.Markdown.Contains("离线演示（Mock）输出"),
             b1 is null ? "null" : $"len={b1.Markdown.Length}");
-        Check("模板一调用内置技能（benchmark + evidence，不含 architecture）",
-            r1.SkillsUsed && r1.UsedSkills.Contains("builtin.benchmark-focus") && r1.UsedSkills.Contains("builtin.evidence-audit") && !r1.UsedSkills.Contains("builtin.architecture-mapper"),
-            string.Join(",", r1.UsedSkills));
-        Check("模板一技能按优先级排序", r1.UsedSkills.IndexOf("builtin.benchmark-focus") < r1.UsedSkills.IndexOf("builtin.evidence-audit"));
-        Check("结果记录含技能备注（已调用）", !string.IsNullOrWhiteSpace(r1.SkillNotes) && r1.SkillNotes!.Contains("已调用"), r1.SkillNotes);
+        Check("模板一技能调用记录与 Notes 一致",
+            r1.SkillsUsed == (r1.UsedSkills.Count > 0) &&
+            (!r1.SkillsUsed || (r1.SkillNotes ?? "").Contains("已调用")) &&
+            !r1.UsedSkills.Any(id => id.StartsWith("builtin.", StringComparison.Ordinal)),
+            $"used={string.Join(",", r1.UsedSkills)}; notes={r1.SkillNotes}");
 
         // ---- 模板二
         var r2 = await c.Analysis.AnalyzeSingleAsync(c.TxtPaper.Id, TemplateIds.Template2, null);
         var b2 = await c.Results.GetAsync(r2.Id);
         Check("模板二记录字段完整", r2.TemplateId == "template2" && (r2.TemplateName ?? "").Contains("模板二") && r2.IsMock && r2.Kind == "single");
+        Check("模板二记录 CCFA 包版本与 7 项来源技能",
+            r2.CcfaPackVersion == "0.13.0" && r2.CcfaSkills.Count == 7 &&
+            r2.CcfaSkills.Contains("ccf-visual-composer") && r2.CcfaSkills.Contains("ccf-research-engineer"),
+            $"ver={r2.CcfaPackVersion}; skills={string.Join(",", r2.CcfaSkills)}");
         Check("模板二正文含 Mermaid 架构图与阶段输入输出表",
-            b2 is not null && b2.Markdown.Contains("```mermaid") && b2.Markdown.Contains("模型架构图") &&
-            b2.Markdown.Contains("各阶段输入输出与特征变化表") && b2.Markdown.Contains("flowchart"),
+            b2 is not null && b2.Markdown.Contains("```mermaid") && b2.Markdown.Contains("## 10. 模型架构图（Mermaid）") &&
+            b2.Markdown.Contains("flowchart LR") && b2.Markdown.Contains("## 11. 各阶段输入输出与特征变化表") &&
+            b2.Markdown.Contains("## 12. 复现实验蓝图"),
             b2 is null ? "null" : $"len={b2.Markdown.Length}");
-        Check("模板二调用 architecture-mapper 技能", r2.UsedSkills.Contains("builtin.architecture-mapper"), string.Join(",", r2.UsedSkills));
-        Check("模板二正文同样包含消融实验对照表与真实性验证", b2 is not null && b2.Markdown.Contains("真实性验证") && b2.Markdown.Contains("消融实验对照表"));
+        Check("模板二正文保留模板一 9 节内容",
+            b2 is not null && b2.Markdown.Contains("## 1. 审读范围与材料核验") && b2.Markdown.Contains("## 4. 方法机制与主张—证据矩阵") &&
+            b2.Markdown.Contains("## 9. 原文依据索引") && b2.Markdown.Contains("离线演示（Mock）输出结束"));
 
         // ---- 自定义与叠加提示词
         var rCustom = await c.Analysis.AnalyzeSingleAsync(c.TxtPaper.Id, TemplateIds.Custom, "请围绕数据集构建与消融实验给出详细解读，并列出可复现步骤。");
         var bCustom = await c.Results.GetAsync(rCustom.Id);
         Check("自定义提示词分析记录",
             rCustom.TemplateId == "custom" && rCustom.TemplateName == "自定义提示词" && rCustom.IsMock &&
-            (rCustom.CustomPrompt ?? "").Contains("可复现步骤"), $"tpl={rCustom.TemplateId}, name={rCustom.TemplateName}");
+            (rCustom.CustomPrompt ?? "").Contains("可复现步骤") &&
+            rCustom.CcfaPackVersion is null && rCustom.CcfaSkills.Count == 0,
+            $"tpl={rCustom.TemplateId}, name={rCustom.TemplateName}, ccfa={rCustom.CcfaPackVersion}/[{string.Join(",", rCustom.CcfaSkills)}]");
         Check("自定义提示词正文已保存且带演示标注", bCustom is not null && bCustom.Markdown.Contains("针对自定义提示词的演示回答"));
 
         var r1e = await c.Analysis.AnalyzeSingleAsync(c.TxtPaper.Id, TemplateIds.Template1, "补充要求：请为每项改进标注原文依据。");
@@ -316,7 +343,11 @@ internal static partial class Program
         var rc = await c.Analysis.AnalyzeSingleAsync(c.LongPaper.Id, TemplateIds.Template2, null);
         var bc = await c.Results.GetAsync(rc.Id);
         Check("超长论文触发分块 map-reduce", rc.ChunkCount >= 2, $"chunkCount={rc.ChunkCount}, chars={rc.InputChars}");
-        Check("分块后合并输出完整模板二正文", bc is not null && bc.Markdown.Contains("```mermaid") && bc.Markdown.Contains("论文概览与问题设定"));
+        Check("分块后合并输出完整模板二正文",
+            bc is not null && bc.Markdown.Contains("```mermaid") && bc.Markdown.Contains("flowchart LR") &&
+            bc.Markdown.Contains("## 1. 审读范围与材料核验") && bc.Markdown.Contains("## 12. 复现实验蓝图") &&
+            !bc.Markdown.Contains("分块证据笔记"),
+            bc is null ? "null" : $"len={bc.Markdown.Length}");
         SetMock(c);
 
         // ---- 多篇对比
@@ -331,10 +362,19 @@ internal static partial class Program
             rCmp.SourceResultIds.Count == 2 && rCmp.Title.StartsWith("多篇对比") && rCmp.IsMock,
             $"kind={rCmp.Kind}; tpl={rCmp.TemplateId}; title={rCmp.Title}");
         Check("多篇对比记录保留来源结果 IDs", rCmp.SourceResultIds.Contains(r1.Id) && rCmp.SourceResultIds.Contains(r2.Id));
-        Check("多篇对比正文含对比方法与关键差异依据",
-            bCmp is not null && bCmp.Markdown.Contains("对比范围与口径说明") && bCmp.Markdown.Contains("跨论文总览表") && bCmp.Markdown.Contains("关键差异"));
-        Check("多篇对比调用 compare 范围技能（不含 architecture-mapper）",
-            rCmp.UsedSkills.Contains("builtin.benchmark-focus") && rCmp.UsedSkills.Contains("builtin.evidence-audit") && !rCmp.UsedSkills.Contains("builtin.architecture-mapper"),
+        Check("多篇对比正文含冻结契约、可比性矩阵与不可比项",
+            bCmp is not null && bCmp.Markdown.Contains("## 1. 对比范围与冻结的对比契约") &&
+            bCmp.Markdown.Contains("## 4. 证据与实验可比性矩阵") && bCmp.Markdown.Contains("## 5. 关键差异与不可比项") &&
+            bCmp.Markdown.Contains("相对比较") && bCmp.Markdown.Contains("绝对成熟度") &&
+            bCmp.Markdown.Contains("## 9. 原文依据索引"),
+            bCmp is null ? "null" : $"len={bCmp.Markdown.Length}");
+        Check("多篇对比记录 CCFA 包版本与 compare 来源技能",
+            rCmp.CcfaPackVersion == "0.13.0" && rCmp.CcfaSkills.Count == 5 &&
+            rCmp.CcfaSkills.Contains("ccf-paper-reviewer") && rCmp.CcfaSkills.Contains("ccf-experiment-designer"),
+            $"ver={rCmp.CcfaPackVersion}; skills={string.Join(",", rCmp.CcfaSkills)}");
+        Check("多篇对比技能调用记录不含旧内置技能",
+            rCmp.SkillsUsed == (rCmp.UsedSkills.Count > 0) &&
+            !rCmp.UsedSkills.Any(id => id.StartsWith("builtin.", StringComparison.Ordinal)),
             string.Join(",", rCmp.UsedSkills));
         Check("多篇对比记录自定义补充要求", (rCmp.CustomPrompt ?? "").Contains("真实性验证"), rCmp.CustomPrompt);
         Check("对比不能把多篇对比结果作为来源", await ThrowsAnalysisAsync(() => c.Analysis.CompareResultsAsync(new[] { r1.Id, rCmp.Id }, null), "多篇对比"));

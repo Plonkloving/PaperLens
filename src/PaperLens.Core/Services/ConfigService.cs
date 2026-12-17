@@ -47,8 +47,13 @@ public sealed class ConfigService
                 cfg.Model ??= new ModelConfig();
                 cfg.Analysis ??= new AnalysisConfig();
                 cfg.Skills ??= new SkillsConfig();
+                cfg.Notes ??= new NotesConfig();
+                cfg.Sync ??= new SyncConfig();
+                cfg.Update ??= new UpdateConfig();
                 cfg.Model.ApiKey = UnprotectSecret(cfg.Model.ApiKeyProtected, out var warning);
                 if (warning is not null) _log?.Warn(warning);
+                cfg.Sync.AppSecretKey = UnprotectSecret(cfg.Sync.AppSecretKeyProtected, out var syncWarning);
+                if (syncWarning is not null) _log?.Warn("百度网盘 AppSecretKey 解密失败（可能来自其他 Windows 用户或计算机），请重新填写：" + syncWarning);
                 return cfg;
             }
             catch (JsonException ex)
@@ -85,18 +90,26 @@ public sealed class ConfigService
     /// 保存配置。密钥非空时用 DPAPI(CurrentUser) 加密后写入 apiKeyProtected；
     /// 密钥留空时保留此前已保存的密文（除非 clearKey=true）。
     /// </summary>
-    public void Save(AppConfig cfg, bool clearKey = false)
+    public void Save(AppConfig cfg, bool clearKey = false, bool clearSyncSecret = false)
     {
         if (cfg is null) throw new ConfigException("配置对象为空。");
         cfg.Model ??= new ModelConfig();
         cfg.Analysis ??= new AnalysisConfig();
         cfg.Skills ??= new SkillsConfig();
+        cfg.Notes ??= new NotesConfig();
+        cfg.Sync ??= new SyncConfig();
+        cfg.Update ??= new UpdateConfig();
 
         var errors = ValidateAll(cfg);
         if (errors.Count > 0) throw new ConfigException("配置校验失败：" + string.Join("；", errors));
 
         cfg.Model.BaseUrl = cfg.Model.BaseUrl.Trim();
         cfg.Model.Model = cfg.Model.Model.Trim();
+        cfg.Sync.AppName = string.IsNullOrWhiteSpace(cfg.Sync.AppName) ? "PaperLens" : cfg.Sync.AppName.Trim();
+        cfg.Sync.AppKey = (cfg.Sync.AppKey ?? "").Trim();
+        cfg.Sync.ConflictPolicy = SyncConflictPolicies.Normalize(cfg.Sync.ConflictPolicy);
+        cfg.Sync.RedirectUri = string.IsNullOrWhiteSpace(cfg.Sync.RedirectUri) ? "oob" : cfg.Sync.RedirectUri.Trim();
+        cfg.Sync.Provider = string.IsNullOrWhiteSpace(cfg.Sync.Provider) ? "baidunetdisk" : cfg.Sync.Provider.Trim();
 
         lock (_gate)
         {
@@ -116,12 +129,54 @@ public sealed class ConfigService
                 if (!string.IsNullOrEmpty(existing)) cfg.Model.ApiKeyProtected = existing;
             }
 
+            if (clearSyncSecret)
+            {
+                cfg.Sync.AppSecretKeyProtected = "";
+                cfg.Sync.AppSecretKey = "";
+            }
+            else if (!string.IsNullOrEmpty(cfg.Sync.AppSecretKey))
+            {
+                cfg.Sync.AppSecretKeyProtected = ProtectSecret(cfg.Sync.AppSecretKey);
+            }
+            else
+            {
+                var existing = ReadStoredProtectedSyncSecret();
+                if (!string.IsNullOrEmpty(existing)) cfg.Sync.AppSecretKeyProtected = existing;
+            }
+
             var json = JsonSerializer.Serialize(cfg, JsonOpts);
             var tmp = _paths.ConfigFile + ".tmp";
             File.WriteAllText(tmp, json, new UTF8Encoding(false));
             File.Move(tmp, _paths.ConfigFile, overwrite: true);
         }
-        _log?.Info($"配置已保存（endpoint={cfg.Model.EndpointHost}, model={cfg.Model.Model}, mock={cfg.Model.IsMock}）。");
+        _log?.Info($"配置已保存（endpoint={cfg.Model.EndpointHost}, model={cfg.Model.Model}, mock={cfg.Model.IsMock}）；应用密钥保持 DPAPI 加密落盘，未写入日志。");
+    }
+
+    public void ClearStoredSyncSecret()
+    {
+        lock (_gate)
+        {
+            var cfg = Load();
+            cfg.Sync.AppSecretKey = "";
+            cfg.Sync.AppSecretKeyProtected = "";
+            var json = JsonSerializer.Serialize(cfg, JsonOpts);
+            File.WriteAllText(_paths.ConfigFile, json, new UTF8Encoding(false));
+        }
+        _log?.Info("已清除保存的百度网盘 AppSecretKey。");
+    }
+
+    private string ReadStoredProtectedSyncSecret()
+    {
+        try
+        {
+            if (!File.Exists(_paths.ConfigFile)) return "";
+            var cfg = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(_paths.ConfigFile, Encoding.UTF8), JsonOpts);
+            return cfg?.Sync?.AppSecretKeyProtected ?? "";
+        }
+        catch
+        {
+            return "";
+        }
     }
 
     public void ClearStoredKey()
@@ -192,7 +247,48 @@ public sealed class ConfigService
             if (cfg.Analysis.MaxChunks is < 1 or > 32) errors.Add("分块上限需在 1–32 之间。");
             if (cfg.Analysis.RetryCount is < 0 or > 5) errors.Add("自动重试次数需在 0–5 之间。");
         }
+        if (cfg.Notes is not null && (cfg.Notes.MaxTitleChars is < 20 or > 400))
+            errors.Add("笔记标题长度上限需在 20–400 之间。");
+        ValidateSync(cfg.Sync, errors);
+        ValidateUpdate(cfg.Update, errors);
         return errors;
+    }
+
+    public static void ValidateSync(SyncConfig? sync, List<string> errors)
+    {
+        if (sync is null) return;
+        var rawPolicy = (sync.ConflictPolicy ?? "").Trim();
+        if (rawPolicy.Length > 0 && !string.Equals(rawPolicy, SyncConflictPolicies.KeepBoth, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(rawPolicy, SyncConflictPolicies.LatestWins, StringComparison.OrdinalIgnoreCase))
+            errors.Add("同步冲突策略只能为 keepBoth 或 latestWins。");
+        if (string.IsNullOrWhiteSpace(sync.AppName) || !System.Text.RegularExpressions.Regex.IsMatch(sync.AppName.Trim(), "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"))
+            errors.Add("百度网盘应用名（AppName）需为 1–40 位字母、数字、点、下划线或连字符，且为远端 /apps/{应用名}/ 目录名。");
+        if (sync.MaxRetries is < 0 or > 10) errors.Add("同步重试次数需在 0–10 之间。");
+        var redirect = (sync.RedirectUri ?? "").Trim();
+        if (redirect.Length > 0 && !string.Equals(redirect, "oob", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Uri.TryCreate(redirect, UriKind.Absolute, out var ruri) || (ruri.Scheme != Uri.UriSchemeHttp && ruri.Scheme != Uri.UriSchemeHttps))
+                errors.Add("OAuth 回调地址（RedirectUri）需为 oob 或本机 http/https 回环地址。");
+        }
+        if (sync.Enabled)
+        {
+            if (string.IsNullOrWhiteSpace(sync.AppKey)) errors.Add("启用百度网盘同步需填写 AppKey（在百度网盘开放平台创建应用获得）。");
+            if (string.IsNullOrWhiteSpace(sync.AppSecretKey) && string.IsNullOrWhiteSpace(sync.AppSecretKeyProtected))
+                errors.Add("启用百度网盘同步需填写 AppSecretKey（将使用 Windows DPAPI 加密保存）。");
+        }
+        if (!string.IsNullOrWhiteSpace(sync.AppKey) && sync.AppKey.Trim().Length > 128) errors.Add("AppKey 长度异常。");
+        if (!string.IsNullOrWhiteSpace(sync.AppSecretKey) && sync.AppSecretKey.Trim().Length > 256) errors.Add("AppSecretKey 长度异常。");
+    }
+
+    public static void ValidateUpdate(UpdateConfig? update, List<string> errors)
+    {
+        if (update is null) return;
+        var repo = (update.Repository ?? "").Trim();
+        if (repo.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(repo, "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))
+            errors.Add("更新仓库需为 owner/name 格式（例如 Plonkloving/PaperLens）。");
+        var url = (update.ManifestUrl ?? "").Trim();
+        if (url.Length > 0 && (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+            errors.Add("自定义更新清单地址需为 http/https 完整 URL。");
     }
 
     public static List<string> ValidateModel(ModelConfig m)

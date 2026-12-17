@@ -318,6 +318,198 @@ public static class PromptComposer
         };
     }
 
+    // ---------------------------------------------------------------- 结果追问 / 批判审读 / 复现设计
+
+    /// <summary>
+    /// 构建结果追问消息：system 为 CCFA 编译的追问/批判/复现提示词（≤8k 字符），
+    /// user 由分析笔记全文（≤20k）、论文原文节选（≤14k）、最近对话历史（≤12k，最多 10 条）与本轮问题/复现约束组成。
+    /// </summary>
+    public static List<ChatMessage> BuildFollowUpMessages(
+        ChatThread thread,
+        ResultRecord result,
+        string resultMarkdown,
+        IReadOnlyList<PaperRecord> papers,
+        string prompt,
+        FollowUpMode mode,
+        ReproSpec? spec,
+        string question)
+    {
+        var key = mode.ToKey();
+        var system = $"【任务类型】结果追问-{key}\n【结果】{result.Id}\n【模式】{key}（{mode.ToLabel()}）\n\n" +
+                     TextTruncate.TrimMiddle((prompt ?? "").Trim(), FollowUpLimits.MaxSystemChars);
+        var user = BuildFollowUpUserContent(thread, result, resultMarkdown, papers, mode, spec, question);
+        return new List<ChatMessage>
+        {
+            new() { Role = "system", Content = system },
+            new() { Role = "user", Content = user }
+        };
+    }
+
+    public static string BuildFollowUpUserContent(
+        ChatThread? thread,
+        ResultRecord result,
+        string resultMarkdown,
+        IReadOnlyList<PaperRecord> papers,
+        FollowUpMode mode,
+        ReproSpec? spec,
+        string question)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("【分析结果元数据】");
+        sb.AppendLine($"标题：{result.DisplayTitle}");
+        sb.AppendLine($"类型：{result.KindLabel}；模板：{result.TemplateName ?? "自定义提示词"}；模型：{result.Model}；生成时间：{result.CreatedAt:yyyy-MM-dd HH:mm}");
+        sb.AppendLine($"结果 Id：{result.Id}；论文 Id：{(result.PaperIds.Count > 0 ? string.Join(", ", result.PaperIds) : "未记录")}");
+        if (!string.IsNullOrWhiteSpace(result.CcfaPackVersion))
+            sb.AppendLine($"默认提示词包：CCFA-Skills v{result.CcfaPackVersion}" + (result.CcfaSkills.Count > 0 ? "（" + string.Join("、", result.CcfaSkills) + "）" : ""));
+        sb.AppendLine();
+
+        sb.AppendLine("【分析笔记正文（可能因输入预算被中间截断）】");
+        var md = string.IsNullOrWhiteSpace(resultMarkdown) ? "（结果正文为空）" : resultMarkdown.Trim();
+        sb.AppendLine(TextTruncate.TrimMiddle(md, FollowUpLimits.MaxResultChars));
+        sb.AppendLine();
+
+        sb.AppendLine("【论文原文节选（用于核对分析笔记；如节选未覆盖某细节，请明确说明材料未见）】");
+        sb.AppendLine(BuildExcerptBlock(result, papers, mode));
+        sb.AppendLine();
+
+        var history = BuildHistoryBlock(thread);
+        if (!string.IsNullOrWhiteSpace(history))
+        {
+            sb.AppendLine(history);
+            sb.AppendLine();
+        }
+
+        if (mode == FollowUpMode.Repro)
+        {
+            var specText = (spec ?? new ReproSpec()).Describe();
+            sb.AppendLine("【本轮任务】");
+            sb.AppendLine("请基于上述分析笔记与原文节选，紧扣下面的复现约束，设计一套可执行、可验收的复现实验方案；严格按系统提示要求的 10 节结构输出，优先保证最小可信复现路径与可核验的产出物。");
+            sb.AppendLine();
+            sb.AppendLine("【复现实验约束】");
+            sb.AppendLine(specText);
+            var extra = (question ?? "").Trim();
+            if (extra.Length > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("【用户补充要求】");
+                sb.AppendLine(TextTruncate.TrimMiddle(extra, FollowUpLimits.MaxSpecChars));
+            }
+        }
+        else
+        {
+            sb.AppendLine(mode == FollowUpMode.Critique ? "【本轮任务】\n请对上述分析笔记及其依据做独立、严格的批判审读：优先找出证据不足、推理跳跃、归因不清、不可比或遗漏反例之处，并给出可操作的补强建议。" : "【本轮任务】\n请直接回答下面的追问。");
+            sb.AppendLine();
+            sb.AppendLine("【本轮问题】");
+            sb.AppendLine(TextTruncate.TrimMiddle((question ?? "").Trim(), FollowUpLimits.MaxQuestionChars));
+        }
+        return sb.ToString();
+    }
+
+    private static readonly string[] ReproSectionKeywords =
+    {
+        "方法", "method", "实现", "implementation", "实验", "experiment", "复现", "reproduc", "附录", "appendix",
+        "训练", "training", "细节", "模型", "architecture", "数据集", "dataset", "消融", "ablation"
+    };
+
+    private static string BuildExcerptBlock(ResultRecord result, IReadOnlyList<PaperRecord> papers, FollowUpMode mode)
+    {
+        if (papers is null || papers.Count == 0)
+            return "（本地论文库未找到与该结果对应的原文，论文可能已被删除或来自其他工作区；请仅依据分析笔记回答并说明范围限制。）";
+
+        var matched = new List<PaperRecord>();
+        foreach (var id in result.PaperIds)
+        {
+            var p = papers.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (p is not null) matched.Add(p);
+        }
+        if (matched.Count == 0) matched.AddRange(papers);
+        if (matched.Count == 0) return "（没有可用的论文原文节选。）";
+
+        var budget = mode == FollowUpMode.Repro ? FollowUpLimits.MaxExcerptCharsRepro : FollowUpLimits.MaxExcerptCharsAsk;
+        var perPaper = Math.Max(1500, budget / matched.Count);
+        var sb = new StringBuilder();
+        foreach (var paper in matched)
+        {
+            sb.AppendLine($"--- 论文：《{paper.Title}》（{paper.Year ?? "年份未知"}）---");
+            sb.AppendLine(TextTruncate.TrimMiddle(BuildOnePaperExcerpt(paper, mode), perPaper).Trim());
+            sb.AppendLine();
+        }
+        var text = sb.ToString().Trim();
+        if (text.Length > budget + 200) text = TextTruncate.TrimMiddle(text, budget);
+        return text;
+    }
+
+    private static string BuildOnePaperExcerpt(PaperRecord paper, FollowUpMode mode)
+    {
+        var sections = paper.Sections.Where(s => !string.IsNullOrWhiteSpace(s.Text)).ToList();
+        if (sections.Count == 0)
+            return string.IsNullOrWhiteSpace(paper.FullText) ? "（原文正文为空）" : TextChunker.Normalize(paper.FullText);
+
+        IEnumerable<PaperSection> ordered = sections;
+        if (mode == FollowUpMode.Repro)
+        {
+            ordered = sections
+                .Select((s, idx) => (Section: s, Idx: idx, Rank: SectionRank(s.Heading)))
+                .OrderBy(t => t.Rank).ThenBy(t => t.Idx)
+                .Select(t => t.Section);
+        }
+        var sb = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(paper.Abstract))
+        {
+            sb.AppendLine("### 摘要");
+            sb.AppendLine(paper.Abstract!.Trim());
+            sb.AppendLine();
+        }
+        foreach (var sec in ordered)
+        {
+            sb.AppendLine($"### {sec.Heading}");
+            sb.AppendLine(sec.Text.Trim());
+            sb.AppendLine();
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static int SectionRank(string heading)
+    {
+        var h = (heading ?? "").ToLowerInvariant();
+        for (var i = 0; i < ReproSectionKeywords.Length; i++)
+            if (h.Contains(ReproSectionKeywords[i], StringComparison.Ordinal)) return i;
+        return 100;
+    }
+
+    private static string BuildHistoryBlock(ChatThread? thread)
+    {
+        if (thread?.Messages is null || thread.Messages.Count == 0) return "";
+        var picked = new List<ChatEntryMessage>();
+        var chars = 0;
+        var skipped = 0;
+        var source = thread.Messages.Where(m => !string.IsNullOrWhiteSpace(m.Content) && string.IsNullOrWhiteSpace(m.Error)).ToList();
+        for (var i = source.Count - 1; i >= 0; i--)
+        {
+            if (picked.Count >= FollowUpLimits.MaxHistoryMessages) { skipped++; continue; }
+            var m = source[i];
+            var content = m.Content.Trim();
+            var len = Math.Min(content.Length, 4000) + 40;
+            if (chars + len > FollowUpLimits.MaxHistoryChars && picked.Count > 0) { skipped++; continue; }
+            picked.Add(m);
+            chars += len;
+        }
+        if (picked.Count == 0) return "";
+        picked.Reverse();
+        var sb = new StringBuilder();
+        sb.AppendLine("【历史对话（较早或过长内容可能已省略）】");
+        if (skipped > 0) sb.AppendLine($"（已省略较早的 {skipped} 条消息）");
+        foreach (var m in picked)
+        {
+            var role = m.IsUser ? $"用户（{m.ModeLabel}）" : $"助手（{m.ModeLabel}）";
+            var content = m.Content.Trim();
+            if (content.Length > 4000) content = TextTruncate.TrimMiddle(content, 4000);
+            sb.AppendLine($"{role}：{content}");
+            sb.AppendLine();
+        }
+        return sb.ToString().Trim();
+    }
+
     private static string TruncateEachResultBlock(string raw, IReadOnlyList<(ResultRecord Record, string Markdown)> items, int perItemBudget)
     {
         if (raw.Length <= perItemBudget * items.Count + 4000) return raw;
@@ -346,6 +538,19 @@ public static class PromptComposer
         }
         return sb.ToString();
     }
+}
+
+/// <summary>结果追问/复现设计的上下文预算常量（字符数上限，供实现与测试核对）。</summary>
+public static class FollowUpLimits
+{
+    public const int MaxSystemChars = 8000;
+    public const int MaxResultChars = 20000;
+    public const int MaxHistoryMessages = 10;
+    public const int MaxHistoryChars = 12000;
+    public const int MaxExcerptCharsAsk = 14000;
+    public const int MaxExcerptCharsRepro = 14000;
+    public const int MaxQuestionChars = 8000;
+    public const int MaxSpecChars = 4000;
 }
 
 public static class TextTruncate

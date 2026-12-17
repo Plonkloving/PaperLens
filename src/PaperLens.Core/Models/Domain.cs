@@ -109,12 +109,19 @@ public sealed class ResultRecord
     public int PromptTokens { get; set; }
     public int CompletionTokens { get; set; }
     public List<string> SourceResultIds { get; set; } = new();
+    /// <summary>生成该结果时使用的 CCFA-Skills 默认提示词包版本（自定义提示词为空）。</summary>
+    public string? CcfaPackVersion { get; set; }
+    /// <summary>该默认模板/提示词编译自哪些 CCFA 技能。</summary>
+    public List<string> CcfaSkills { get; set; } = new();
 
     [JsonIgnore]
     public bool IsComparison => string.Equals(Kind, "comparison", StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
-    public string KindLabel => IsComparison ? "多篇对比" : "单篇分析";
+    public bool IsRepro => string.Equals(Kind, "repro", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public string KindLabel => IsComparison ? "多篇对比" : IsRepro ? "复现实验设计" : "单篇分析";
 
     [JsonIgnore]
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? "未命名结果" : Title;
@@ -221,12 +228,53 @@ public sealed class SkillsConfig
     public List<string> ExtraRoots { get; set; } = new();
 }
 
+/// <summary>笔记相关配置（笔记本身保存于工作区 notes/ 并可通过百度网盘同步）。</summary>
+public sealed class NotesConfig
+{
+    /// <summary>打开结果时是否自动生成一份可编辑的笔记副本（默认关闭，由用户主动点击“保存为笔记”）。</summary>
+    public bool AutoSaveResultOnOpen { get; set; } = false;
+    public int MaxTitleChars { get; set; } = 120;
+}
+
+/// <summary>百度网盘同步配置。AppKey 可明文保存；AppSecretKey 仅在内存中出现，落盘时用 DPAPI 加密为 appSecretKeyProtected。</summary>
+public sealed class SyncConfig
+{
+    public bool Enabled { get; set; } = false;
+    public string Provider { get; set; } = "baidunetdisk";
+    /// <summary>百度网盘开放平台应用名（对应远端 /apps/{appName}/ 目录）。</summary>
+    public string AppName { get; set; } = "PaperLens";
+    public string AppKey { get; set; } = "";
+    public string AppSecretKeyProtected { get; set; } = "";
+    [JsonIgnore]
+    public string AppSecretKey { get; set; } = "";
+    /// <summary>OAuth 重定向地址：oob（手动粘贴授权码）或本机回环地址（http://127.0.0.1:port/callback）。</summary>
+    public string RedirectUri { get; set; } = "oob";
+    /// <summary>冲突策略：keepBoth（默认，保留双方版本）或 latestWins（按 updatedAtUtc 最新优先）。</summary>
+    public string ConflictPolicy { get; set; } = "keepBoth";
+    public bool AutoSync { get; set; } = true;
+    public int MaxRetries { get; set; } = 4;
+    public bool SyncAfterAnalysis { get; set; } = false;
+}
+
+/// <summary>应用内增量更新配置。</summary>
+public sealed class UpdateConfig
+{
+    public bool CheckOnStartup { get; set; } = true;
+    /// <summary>GitHub 仓库（owner/name），用于拼接发布资产地址。</summary>
+    public string Repository { get; set; } = "Plonkloving/PaperLens";
+    /// <summary>可选：自定义 manifest.json 地址（为空时使用 https://github.com/{Repository}/releases/latest/download/manifest.json）。</summary>
+    public string ManifestUrl { get; set; } = "";
+}
+
 public sealed class AppConfig
 {
     public int SchemaVersion { get; set; } = 1;
     public ModelConfig Model { get; set; } = new();
     public AnalysisConfig Analysis { get; set; } = new();
     public SkillsConfig Skills { get; set; } = new();
+    public NotesConfig Notes { get; set; } = new();
+    public SyncConfig Sync { get; set; } = new();
+    public UpdateConfig Update { get; set; } = new();
 }
 
 public sealed class SkillDefinition

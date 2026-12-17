@@ -110,6 +110,13 @@ internal static partial class Program
         await TestLlmHttpAsync(ctx);
         await TestTasksAsync(ctx);
         await TestExportsAsync(ctx);
+        await TestCcfaPackAsync(ctx);
+        await TestFollowUpAsync(ctx);
+        await TestWorkspaceAsync(ctx);
+        await TestNotesAsync(ctx);
+        await TestNetdiskSyncAsync(ctx);
+        await TestUpdateAsync(ctx);
+        await TestUpdaterAsync(ctx);
 
         if (!keep)
         {

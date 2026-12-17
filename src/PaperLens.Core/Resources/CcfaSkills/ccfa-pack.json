@@ -1,0 +1,298 @@
+{
+  "name": "CCFA-Skills",
+  "version": "0.13.0",
+  "source": "https://github.com/mikubaka88/CCFA-Skills",
+  "commit": "1789695887b62e2a04226e26ff5e127ec6212625",
+  "license": "MIT",
+  "licenseHolder": "Copyright (c) 2026 Chaoyue Li",
+  "skills": [
+    {
+      "id": "ccf-common",
+      "name": "ccf-common",
+      "source": "ccf-common/SKILL.md"
+    },
+    {
+      "id": "ccf-experiment-designer",
+      "name": "ccf-experiment-designer",
+      "source": "ccf-experiment-designer/SKILL.md"
+    },
+    {
+      "id": "ccf-humanization",
+      "name": "ccf-humanization",
+      "source": "ccf-humanization/SKILL.md"
+    },
+    {
+      "id": "ccf-idea-optimizer",
+      "name": "ccf-idea-optimizer",
+      "source": "ccf-idea-optimizer/SKILL.md"
+    },
+    {
+      "id": "ccf-idea-reviewer",
+      "name": "ccf-idea-reviewer",
+      "source": "ccf-idea-reviewer/SKILL.md"
+    },
+    {
+      "id": "ccf-integrity-auditor",
+      "name": "ccf-integrity-auditor",
+      "source": "ccf-integrity-auditor/SKILL.md"
+    },
+    {
+      "id": "ccf-literature-monitor",
+      "name": "ccf-literature-monitor",
+      "source": "ccf-literature-monitor/SKILL.md"
+    },
+    {
+      "id": "ccf-literature-searcher",
+      "name": "ccf-literature-searcher",
+      "source": "ccf-literature-searcher/SKILL.md"
+    },
+    {
+      "id": "ccf-paper-reviewer",
+      "name": "ccf-paper-reviewer",
+      "source": "ccf-paper-reviewer/SKILL.md"
+    },
+    {
+      "id": "ccf-paper-to-exemplar",
+      "name": "ccf-paper-to-exemplar",
+      "source": "ccf-paper-to-exemplar/SKILL.md"
+    },
+    {
+      "id": "ccf-paper-writer",
+      "name": "ccf-paper-writer",
+      "source": "ccf-paper-writer/SKILL.md"
+    },
+    {
+      "id": "ccf-pipeline-orchestrator",
+      "name": "ccf-pipeline-orchestrator",
+      "source": "ccf-pipeline-orchestrator/SKILL.md"
+    },
+    {
+      "id": "ccf-project-scaffolder",
+      "name": "ccf-project-scaffolder",
+      "source": "ccf-project-scaffolder/SKILL.md"
+    },
+    {
+      "id": "ccf-rebuttal-writer",
+      "name": "ccf-rebuttal-writer",
+      "source": "ccf-rebuttal-writer/SKILL.md"
+    },
+    {
+      "id": "ccf-research-engineer",
+      "name": "ccf-research-engineer",
+      "source": "ccf-research-engineer/SKILL.md"
+    },
+    {
+      "id": "ccf-skill-forger",
+      "name": "ccf-skill-forger",
+      "source": "ccf-skill-forger/SKILL.md"
+    },
+    {
+      "id": "ccf-submission-checker",
+      "name": "ccf-submission-checker",
+      "source": "ccf-submission-checker/SKILL.md"
+    },
+    {
+      "id": "ccf-visual-composer",
+      "name": "ccf-visual-composer",
+      "source": "ccf-visual-composer/SKILL.md"
+    }
+  ],
+  "usedByDefaults": {
+    "template1": [
+      "ccf-humanization",
+      "ccf-common",
+      "ccf-paper-reviewer",
+      "ccf-integrity-auditor",
+      "ccf-experiment-designer"
+    ],
+    "template2": [
+      "ccf-humanization",
+      "ccf-common",
+      "ccf-paper-reviewer",
+      "ccf-integrity-auditor",
+      "ccf-experiment-designer",
+      "ccf-research-engineer",
+      "ccf-visual-composer"
+    ],
+    "compare": [
+      "ccf-humanization",
+      "ccf-common",
+      "ccf-paper-reviewer",
+      "ccf-integrity-auditor",
+      "ccf-experiment-designer"
+    ],
+    "followup-ask": [
+      "ccf-humanization",
+      "ccf-common",
+      "ccf-paper-reviewer",
+      "ccf-integrity-auditor"
+    ],
+    "followup-critique": [
+      "ccf-humanization",
+      "ccf-common",
+      "ccf-idea-reviewer",
+      "ccf-idea-optimizer",
+      "ccf-paper-reviewer",
+      "ccf-integrity-auditor"
+    ],
+    "followup-repro": [
+      "ccf-humanization",
+      "ccf-common",
+      "ccf-experiment-designer",
+      "ccf-research-engineer",
+      "ccf-integrity-auditor"
+    ]
+  },
+  "files": [
+    {
+      "path": "LICENSE",
+      "size": 1067,
+      "sha256": "1ac138d752fc345d61c5790df57caed3487e4d66d59879d6bd60272765d087d2"
+    },
+    {
+      "path": "ccf-common/SKILL.md",
+      "size": 5103,
+      "sha256": "6f64b45b827bc7ca556c34dcfeef0e236a088062ebbbfdf7af19a71a2fbca2d5"
+    },
+    {
+      "path": "ccf-common/references/review-output-standards.md",
+      "size": 8671,
+      "sha256": "359aebfb9142597258c03489969feb4569c6ce8e40041d567e738fbc6a0b5f9a"
+    },
+    {
+      "path": "ccf-experiment-designer/SKILL.md",
+      "size": 10752,
+      "sha256": "35e2c017a735d7c26d73a4d8bb36ff5caa48ecddcaaeed9a42bbf9504991fb6e"
+    },
+    {
+      "path": "ccf-experiment-designer/references/evidence-design.md",
+      "size": 10532,
+      "sha256": "2ecbd01d4c8fb1660d12e2554c74d5edfbb982d8b521f15ba9a5e649716fd39a"
+    },
+    {
+      "path": "ccf-experiment-designer/references/result-templates.md",
+      "size": 2909,
+      "sha256": "67d95ab6b96189a5ef175af34a612da142b93cf11bd615ddbd1127da858b8895"
+    },
+    {
+      "path": "ccf-humanization/SKILL.md",
+      "size": 6089,
+      "sha256": "09b8caddf28875371be69f0c3789252fb26923681421f0aedeb5c36cfec71e6f"
+    },
+    {
+      "path": "ccf-humanization/references/experiment-discipline.md",
+      "size": 4984,
+      "sha256": "833c37123d71fdaa71092fac342da44bee6b377c4c4ea817c767adc423960479"
+    },
+    {
+      "path": "ccf-idea-optimizer/SKILL.md",
+      "size": 9182,
+      "sha256": "1986860d655ae17a3cd5f9c12cc99a106a575ebfdbc0968efda85865a32b3fe9"
+    },
+    {
+      "path": "ccf-idea-reviewer/SKILL.md",
+      "size": 7758,
+      "sha256": "8a5c966468196181bd80192fbad08aa6ebd6dcb28234e1e3603c6ae0fe78395f"
+    },
+    {
+      "path": "ccf-idea-reviewer/references/strict-idea-review.md",
+      "size": 9417,
+      "sha256": "589c424d8a5fa708b101af667ed61c9f71812a32647aa4d76991c103775fe77f"
+    },
+    {
+      "path": "ccf-integrity-auditor/SKILL.md",
+      "size": 4232,
+      "sha256": "3c335b5c1a677387c643ab6b710a5e6651822948d4c80438e1c0561250d0b478"
+    },
+    {
+      "path": "ccf-literature-monitor/SKILL.md",
+      "size": 6463,
+      "sha256": "af6ff3a30b5f0680d56c9f12990886094baa875d4946ad97466e3aa87e70ac10"
+    },
+    {
+      "path": "ccf-literature-searcher/SKILL.md",
+      "size": 6010,
+      "sha256": "32ed42606c06cbcb6712a38834277bd26cf2e42bdb3d28853df7c7616b6e056f"
+    },
+    {
+      "path": "ccf-paper-reviewer/SKILL.md",
+      "size": 8776,
+      "sha256": "bc8bfe67ebe466734e5a962791f4f6ecc1e34fee722454d55c14518f756a583b"
+    },
+    {
+      "path": "ccf-paper-reviewer/references/fixed-output-format.md",
+      "size": 14936,
+      "sha256": "d2be1a59fee9d812ef2bcc65ae568131b09e7cafbfd09d9c372beb5ed9bf848f"
+    },
+    {
+      "path": "ccf-paper-reviewer/references/universal-review-rubric.md",
+      "size": 3423,
+      "sha256": "94f5f892e4f5efc164e0970328b397ca4b1a65bd82ec547c9277fe5361e36c28"
+    },
+    {
+      "path": "ccf-paper-reviewer/references/version-comparison.md",
+      "size": 9555,
+      "sha256": "a15a37c46eb36608ca4758a2342683f065d5aea5c8e84b74abc00cd4a424e049"
+    },
+    {
+      "path": "ccf-paper-to-exemplar/SKILL.md",
+      "size": 7284,
+      "sha256": "b36f43bdab2f0f8222b9b37cd42f44472b004e77a7475b2e3ac41f2326f84b73"
+    },
+    {
+      "path": "ccf-paper-writer/SKILL.md",
+      "size": 9721,
+      "sha256": "9903b459ebe7ea632a05bcd25718bcbd07bf6b8cb34f2a76500fab30d2d39575"
+    },
+    {
+      "path": "ccf-pipeline-orchestrator/SKILL.md",
+      "size": 7329,
+      "sha256": "acd5abbe395c184152fb97d06e77109c9dfe487333a6aa04392cb9a59d2161d2"
+    },
+    {
+      "path": "ccf-project-scaffolder/SKILL.md",
+      "size": 4668,
+      "sha256": "a9e834eb18feca54be0018c522925d4f16fc4fe3ea9de882a4e99fca8f3cd586"
+    },
+    {
+      "path": "ccf-rebuttal-writer/SKILL.md",
+      "size": 6054,
+      "sha256": "5f528eb8a8fc44c6b5e06191b3c44cb8527f4634f6ba12d5348544d702877dd8"
+    },
+    {
+      "path": "ccf-research-engineer/SKILL.md",
+      "size": 8295,
+      "sha256": "6ccb90ebc7f6bc271214610e0e7818fc8f018dc18b03aa9e0b2e4ac3e327f08b"
+    },
+    {
+      "path": "ccf-research-engineer/references/codebase-and-implementation.md",
+      "size": 8583,
+      "sha256": "b5174a483f2b53f84766d10788feea4d5f587ba68d79178efdbb626c6b298c1c"
+    },
+    {
+      "path": "ccf-research-engineer/references/training-and-validation.md",
+      "size": 10967,
+      "sha256": "23ca454cb0eccf17cf37cc187c09d201f063102f0caa30ac7a22868818aedbe9"
+    },
+    {
+      "path": "ccf-skill-forger/SKILL.md",
+      "size": 7445,
+      "sha256": "4ceafd7c4588fb0cf2d0bc0d9f66f8de3082fbac9697e41db2845602897c383e"
+    },
+    {
+      "path": "ccf-submission-checker/SKILL.md",
+      "size": 5507,
+      "sha256": "fd31c116377d6bfa29a14f4b29e97e0c65ec4777b47a75afe7a48b04aba6c630"
+    },
+    {
+      "path": "ccf-visual-composer/SKILL.md",
+      "size": 11639,
+      "sha256": "2624c220ed54a65e96ca531b35d7dfeea341c1119c95971f687ffac4f446a4e0"
+    },
+    {
+      "path": "ccf-visual-composer/references/architecture-diagram-generation.md",
+      "size": 8401,
+      "sha256": "73138374cf1745917450561012f4ceffba2564d97cb5f50e9fe9f4ee52e2fa9b"
+    }
+  ]
+}

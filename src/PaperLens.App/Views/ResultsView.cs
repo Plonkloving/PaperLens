@@ -1,19 +1,23 @@
 using System.Text;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Layouts;
 using PaperLens.Core.Models;
 using PaperLens.Core.Services;
 using Path = System.IO.Path;
 
 namespace PaperLens.App.Views;
 
-/// <summary>结果中心：历史记录列表 + 内嵌预览（WebView），支持导出 Markdown / Word / PDF 与删除。</summary>
+/// <summary>
+/// 结果中心（Claude Desktop 风格三栏）：左侧历史列表 + 中间阅读视图（WebView）+ 右侧对话面板（继续追问 / 复现实验设计）。
+/// 支持导出 Markdown / Word / PDF 与删除；复现回答可保存为独立结果并在此刷新选中。
+/// </summary>
 public sealed class ResultsView : BaseView
 {
     private readonly List<ResultRecord> _results = new();
     private readonly Dictionary<string, Border> _rowsById = new();
     private readonly VerticalStackLayout _listHost = new() { Spacing = 8 };
     private readonly Label _listCountLabel = Ui.Caption("");
-    private readonly Label _detailTitle = new() { FontSize = 18, FontAttributes = FontAttributes.Bold, TextColor = Ui.Ink, LineBreakMode = LineBreakMode.WordWrap };
+    private readonly Label _detailTitle = new() { FontSize = 19, FontFamily = Ui.SerifFont, FontAttributes = FontAttributes.Bold, TextColor = Ui.Ink, LineBreakMode = LineBreakMode.WordWrap };
     private readonly Label _detailMeta = Ui.Caption("");
     private readonly Label _detailNote = new() { FontSize = 12.5, TextColor = Ui.Muted, LineBreakMode = LineBreakMode.WordWrap, IsVisible = false };
     private readonly HorizontalStackLayout _detailPills = new() { Spacing = 6 };
@@ -26,6 +30,7 @@ public sealed class ResultsView : BaseView
     private readonly Button _btnOpenFile;
     private readonly Label _placeholder;
     private readonly WebView _webView = new();
+    private readonly ChatPanel _chat;
     private ResultBundle? _bundle;
     private string? _selectedId;
     private string? _lastExportPath;
@@ -36,6 +41,16 @@ public sealed class ResultsView : BaseView
 
     public ResultsView(IAppHost host) : base(host)
     {
+        _chat = new ChatPanel(host);
+        _chat.ResultPromoted += id =>
+        {
+            _ = MainThread.InvokeOnMainThreadAsync(async () =>
+            {
+                try { await RefreshAsync(id); }
+                catch (Exception ex) { Host.ShowStatus("刷新结果列表失败：" + ex.Message, true); }
+            });
+        };
+
         // ---------------- 左侧列表
         var refreshLink = Ui.Link("刷新", (_, _) => _ = RefreshAsync(null));
         var listHead = new Grid
@@ -67,9 +82,9 @@ public sealed class ResultsView : BaseView
             Orientation = ScrollOrientation.Vertical,
             Content = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(0, 2, 6, 6), Children = { _listHost } }
         }, 0, 1);
-        var leftCard = Ui.Card(leftGrid, new Thickness(16));
+        var leftCard = Ui.Card(leftGrid, new Thickness(14));
 
-        // ---------------- 右侧详情
+        // ---------------- 中间详情
         _btnMd = Ui.Small(Ui.Secondary("导出 Markdown", async (_, _) => await ExportAsync(ExportFormat.Markdown)));
         _btnDocx = Ui.Small(Ui.Secondary("导出 Word", async (_, _) => await ExportAsync(ExportFormat.Word)));
         _btnPdf = Ui.Small(Ui.Secondary("导出 PDF", async (_, _) => await ExportAsync(ExportFormat.Pdf)));
@@ -86,6 +101,19 @@ public sealed class ResultsView : BaseView
         _btnOpenFile.IsVisible = false;
         var btnBrowser = Ui.Small(Ui.Ghost("用浏览器预览", (_, _) => OpenHtmlPreview()));
 
+        var actionRow = new FlexLayout
+        {
+            Wrap = FlexWrap.Wrap,
+            Direction = FlexDirection.Row,
+            AlignItems = FlexAlignItems.Center,
+            JustifyContent = FlexJustify.Start
+        };
+        foreach (var b in new[] { _btnMd, _btnDocx, _btnPdf, _btnDelete, _btnOpenFolder, _btnOpenFile, btnBrowser })
+        {
+            b.Margin = new Thickness(0, 0, 8, 6);
+            actionRow.Children.Add(b);
+        }
+
         _placeholder = new Label
         {
             Text = "在左侧选择一条历史记录即可查看分析结果。\n\n结果由模型生成并保存在数据目录 results/ 下；导出文件保存在 exports/ 下。",
@@ -95,51 +123,68 @@ public sealed class ResultsView : BaseView
         _webView.IsVisible = false;
         _webView.BackgroundColor = Colors.White;
 
-        var webHost = new Grid { BackgroundColor = Colors.White };
-        webHost.Add(_placeholder);
-        webHost.Add(_webView);
+        var webHost = new Border
+        {
+            BackgroundColor = Colors.White,
+            Stroke = Ui.Line,
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 10 },
+            Padding = new Thickness(2),
+            Content = new Grid { Children = { _placeholder, _webView } }
+        };
 
         var detailStack = new VerticalStackLayout
         {
-            Spacing = 8,
+            Spacing = 7,
             Children =
             {
                 _detailTitle,
                 _detailMeta,
                 _detailPills,
                 _detailNote,
-                Ui.Divider(2),
-                new HorizontalStackLayout { Spacing = 8, Children = { _btnMd, _btnDocx, _btnPdf, _btnDelete } },
-                new HorizontalStackLayout { Spacing = 8, Children = { _btnOpenFolder, _btnOpenFile, btnBrowser } },
+                actionRow,
                 _exportHint,
-                Ui.Caption("导出位置：数据目录 exports/ 下（默认文件名含结果标题与时间戳）。PDF 通过本机 Edge / Chrome 无头打印生成，需要本机已安装任一浏览器。"),
-                Ui.Divider(2)
+                Ui.Divider(1),
+                Ui.Caption("导出位置：数据目录 exports/ 下（默认文件名含结果标题与时间戳）。PDF 通过本机 Edge / Chrome 无头打印生成，需要本机已安装任一浏览器。")
             }
         };
-        var rightGrid = new Grid
+        var middleGrid = new Grid
         {
             RowDefinitions =
             {
                 new RowDefinition(GridLength.Auto),
                 new RowDefinition(GridLength.Star)
             },
-            RowSpacing = 8
+            RowSpacing = 10
         };
-        rightGrid.Add(detailStack, 0, 0);
-        rightGrid.Add(webHost, 0, 1);
-        var rightCard = Ui.Card(rightGrid, new Thickness(18, 16));
+        middleGrid.Add(detailStack, 0, 0);
+        middleGrid.Add(webHost, 0, 1);
+        var middleCard = Ui.Card(middleGrid, new Thickness(16, 14));
+
+        // ---------------- 右侧对话面板
+        var chatCard = new Border
+        {
+            BackgroundColor = Colors.White,
+            Stroke = Ui.Line,
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 14 },
+            Padding = new Thickness(0),
+            Content = _chat
+        };
 
         var body = new Grid
         {
             ColumnDefinitions =
             {
-                new ColumnDefinition(new GridLength(360)),
-                new ColumnDefinition(GridLength.Star)
+                new ColumnDefinition(new GridLength(238)),
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(new GridLength(382))
             },
-            ColumnSpacing = 16
+            ColumnSpacing = 14
         };
         body.Add(leftCard, 0, 0);
-        body.Add(rightCard, 1, 0);
+        body.Add(middleCard, 1, 0);
+        body.Add(chatCard, 2, 0);
 
         var root = new Grid
         {
@@ -148,9 +193,9 @@ public sealed class ResultsView : BaseView
                 new RowDefinition(GridLength.Auto),
                 new RowDefinition(GridLength.Star)
             },
-            RowSpacing = 14
+            RowSpacing = 12
         };
-        root.Add(Header("结果中心", "查看所有历史分析结果并导出为 Markdown / Word / PDF；结果正文保留证据等级、原文定位与全文依据索引，可离线复查。"), 0, 0);
+        root.Add(Header("结果中心", "左侧浏览历史结果，中间阅读分析笔记，右侧像 Claude 一样继续追问或设计复现实验；支持导出 Markdown / Word / PDF。"), 0, 0);
         root.Add(body, 0, 1);
         Content = root;
         ShowEmptyDetail();
@@ -219,14 +264,15 @@ public sealed class ResultsView : BaseView
         var meta = Ui.Caption($"{r.KindLabel} · {r.TemplateName ?? "自定义提示词"} · {r.CreatedAt:yyyy-MM-dd HH:mm}");
         var pills = new HorizontalStackLayout { Spacing = 5, Margin = new Thickness(0, 3, 0, 0) };
         if (r.IsComparison) pills.Add(Ui.Pill("多篇对比", Ui.AccentDark, Ui.AccentSoft));
-        else pills.Add(Ui.Pill("单篇分析", Color.FromArgb("#2F5D8A"), Color.FromArgb("#E5EEF7")));
+        else if (r.IsRepro) pills.Add(Ui.Pill("复现实验设计", Ui.Ok, Ui.OkSoft));
+        else pills.Add(Ui.Pill("单篇分析", Ui.Cool, Ui.CoolSoft));
         if (r.SkillsUsed) pills.Add(Ui.Pill($"技能 {r.UsedSkills.Count}", Ui.Ok, Ui.OkSoft));
         if (r.IsMock) pills.Add(Ui.Pill("Mock 演示", Ui.Warn, Ui.WarnSoft));
 
         var stack = new VerticalStackLayout { Spacing = 3, Children = { title, meta, pills } };
         var box = new Border
         {
-            BackgroundColor = selected ? Ui.AccentSoft : Colors.White,
+            BackgroundColor = selected ? Ui.AccentSoft : Ui.CardWarm,
             Stroke = selected ? Ui.Accent : Ui.Line,
             StrokeThickness = 1,
             StrokeShape = new RoundRectangle { CornerRadius = 10 },
@@ -257,10 +303,11 @@ public sealed class ResultsView : BaseView
             foreach (var (rid, box) in _rowsById)
             {
                 var on = rid == id;
-                box.BackgroundColor = on ? Ui.AccentSoft : Colors.White;
+                box.BackgroundColor = on ? Ui.AccentSoft : Ui.CardWarm;
                 box.Stroke = on ? Ui.Accent : Ui.Line;
             }
             ShowDetail(bundle);
+            await _chat.LoadAsync(id);
         }
         catch (Exception ex)
         {
@@ -284,6 +331,7 @@ public sealed class ResultsView : BaseView
         _btnOpenFolder.IsVisible = false;
         _btnOpenFile.IsVisible = false;
         _btnMd.IsEnabled = _btnDocx.IsEnabled = _btnPdf.IsEnabled = _btnDelete.IsEnabled = false;
+        _ = _chat.LoadAsync(null);
     }
 
     private void ShowDetail(ResultBundle bundle)
@@ -300,11 +348,13 @@ public sealed class ResultsView : BaseView
 
         _detailPills.Children.Clear();
         if (rec.IsComparison) _detailPills.Children.Add(Ui.Pill("多篇对比", Ui.AccentDark, Ui.AccentSoft));
-        else _detailPills.Children.Add(Ui.Pill("单篇分析", Color.FromArgb("#2F5D8A"), Color.FromArgb("#E5EEF7")));
-        if (!string.IsNullOrWhiteSpace(rec.TemplateName)) _detailPills.Children.Add(Ui.Pill(rec.TemplateName!, Ui.InkSoft, Color.FromArgb("#E8EEF3")));
+        else if (rec.IsRepro) _detailPills.Children.Add(Ui.Pill("复现实验设计", Ui.Ok, Ui.OkSoft));
+        else _detailPills.Children.Add(Ui.Pill("单篇分析", Ui.Cool, Ui.CoolSoft));
+        if (!string.IsNullOrWhiteSpace(rec.TemplateName)) _detailPills.Children.Add(Ui.Pill(rec.TemplateName!, Ui.InkSoft, Ui.NeutralSoft2));
         if (rec.IsMock) _detailPills.Children.Add(Ui.Pill("离线 Mock 演示", Ui.Warn, Ui.WarnSoft));
         if (rec.SkillsUsed) _detailPills.Children.Add(Ui.Pill($"已调用 {rec.UsedSkills.Count} 个技能", Ui.Ok, Ui.OkSoft));
-        if (rec.IsComparison && rec.SourceResultIds.Count > 0) _detailPills.Children.Add(Ui.Pill($"来源 {rec.SourceResultIds.Count} 份单篇结果", Color.FromArgb("#5B4B8A"), Color.FromArgb("#EEE8F8")));
+        if (rec.IsComparison && rec.SourceResultIds.Count > 0) _detailPills.Children.Add(Ui.Pill($"来源 {rec.SourceResultIds.Count} 份单篇结果", Ui.Violet, Ui.VioletSoft));
+        if (rec.IsRepro && !string.IsNullOrWhiteSpace(rec.CcfaPackVersion)) _detailPills.Children.Add(Ui.Pill($"CCFA 包 v{rec.CcfaPackVersion}", Ui.Muted, Ui.NeutralSoft));
 
         var notes = new List<string>();
         if (rec.IsMock) notes.Add("本结果由离线演示（Mock）模式生成，仅用于验证流程与版式，不代表真实模型的分析质量。");

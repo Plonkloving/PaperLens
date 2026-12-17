@@ -19,6 +19,30 @@ logs/
 exports/
 *.tmp
 
+# Runtime state that could be created if a workspace lives inside the repo
+workspace.json
+workspace.meta.json
+**/chat.json
+**/device.json
+**/notes/
+**/sync/
+**/updates-stage/
+**/backups/
+**/ccfa/
+
+# Secrets and signing material (never commit private keys, tokens or auth caches)
+*.pem
+*.key
+*.pfx
+*.p12
+*.snk
+auth.dat
+secure/
+!src/PaperLens.Core/Resources/Updates/release_public.pem
+
+# Local handoff notes (machine-specific paths, never publish)
+handoff.md
+
 # OS files
 Thumbs.db
 .DS_Store

@@ -44,7 +44,7 @@ public sealed class TasksView : BaseView
                 new Label { Text = "队列概览", FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = Ui.InkSoft, VerticalOptions = LayoutOptions.Center },
                 _summaryLabel
             }
-        }, Color.FromArgb("#EAF0F4"), new Thickness(16, 10));
+        }, Ui.CardWarm, new Thickness(16, 10));
         Grid.SetColumn(_summaryLabel, 1);
 
         var scroll = new ScrollView
@@ -138,7 +138,7 @@ public sealed class TasksView : BaseView
         var pillLabel = new Label { Text = "", FontSize = 11.5, FontAttributes = FontAttributes.Bold, TextColor = Ui.Muted };
         var pillBox = new Border
         {
-            BackgroundColor = Color.FromArgb("#ECEFF1"), Stroke = Colors.Transparent, StrokeThickness = 0,
+            BackgroundColor = Ui.NeutralSoft, Stroke = Colors.Transparent, StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = 11 }, Padding = new Thickness(9, 3),
             VerticalOptions = LayoutOptions.Start, HorizontalOptions = LayoutOptions.Start, Content = pillLabel
         };
@@ -151,7 +151,7 @@ public sealed class TasksView : BaseView
         head.Add(title, 1, 0);
 
         var meta = Ui.Caption("");
-        var bar = new ProgressBar { Progress = 0, HeightRequest = 8, BackgroundColor = Color.FromArgb("#E3E9EE"), ProgressColor = Ui.Accent };
+        var bar = new ProgressBar { Progress = 0, HeightRequest = 8, BackgroundColor = Ui.ProgressBg, ProgressColor = Ui.Accent };
         var step = Ui.Caption("");
         var error = new Label { FontSize = 12.5, TextColor = Ui.Danger, LineBreakMode = LineBreakMode.WordWrap, IsVisible = false };
 
@@ -216,7 +216,7 @@ public sealed class TasksView : BaseView
         TaskStatus.Running => (Ui.AccentDark, Ui.AccentSoft),
         TaskStatus.Succeeded => (Ui.Ok, Ui.OkSoft),
         TaskStatus.Failed => (Ui.Danger, Ui.DangerSoft),
-        _ => (Ui.Muted, Color.FromArgb("#ECEFF1"))
+        _ => (Ui.Muted, Ui.NeutralSoft)
     };
 
     private static void UpdateRow(TaskRow row, TaskItem t)
@@ -239,8 +239,8 @@ public sealed class TasksView : BaseView
             TaskStatus.Running => Ui.Accent,
             TaskStatus.Succeeded => Ui.Ok,
             TaskStatus.Failed => Ui.Danger,
-            TaskStatus.Canceled => Color.FromArgb("#9AA8B5"),
-            _ => Color.FromArgb("#B9C4CD")
+            TaskStatus.Canceled => Ui.ProgCanceled,
+            _ => Ui.ProgQueued
         };
         row.StepLabel.Text = $"{t.Progress}% · {(string.IsNullOrWhiteSpace(t.Step) ? t.StatusLabel : t.Step)}";
         row.StepLabel.TextColor = t.Status == TaskStatus.Running ? Ui.AccentDark : Ui.Muted;
@@ -263,9 +263,9 @@ public sealed class TasksView : BaseView
 
         row.Container.Stroke = t.Status switch
         {
-            TaskStatus.Running => Color.FromArgb("#8FC9C2"),
-            TaskStatus.Failed => Color.FromArgb("#E6B5AF"),
-            TaskStatus.Succeeded => Color.FromArgb("#B7DDC8"),
+            TaskStatus.Running => Ui.ProgRunning,
+            TaskStatus.Failed => Ui.ProgFailed,
+            TaskStatus.Succeeded => Ui.ProgSucceeded,
             _ => Ui.Line
         };
     }

@@ -48,9 +48,9 @@ public sealed class ModelConfigView : BaseView
         _saveBtn = Ui.Primary("保存配置", OnSaveClicked);
         _testBtn = Ui.Secondary("测试连接", OnTestClicked);
         var clearBtn = Ui.DangerButton("清除已保存密钥", OnClearKeyClicked);
-        var reloadBtn = Ui.Ghost("重置为已保存的配置", (_, _) => { LoadForm(); SetBanner("已重置为上次保存的配置。", Ui.Muted, Color.FromArgb("#EEF2F5")); });
+        var reloadBtn = Ui.Ghost("重置为已保存的配置", (_, _) => { LoadForm(); SetBanner("已重置为上次保存的配置。", Ui.Muted, Ui.NeutralSoft2); });
 
-        _banner = Ui.Banner("", Ui.Muted, Color.FromArgb("#EEF2F5"), out _bannerLabel);
+        _banner = Ui.Banner("", Ui.Muted, Ui.NeutralSoft2, out _bannerLabel);
         _bannerLabel.FontSize = 13;
 
         var keyRow = new Grid
@@ -187,7 +187,7 @@ public sealed class ModelConfigView : BaseView
             _timeout.Text = m.TimeoutSeconds.ToString(CultureInfo.InvariantCulture);
             _maxInputChars.Text = m.MaxInputChars.ToString(CultureInfo.InvariantCulture);
             UpdateKeyHint();
-            SetBanner($"当前保存的配置：{m.EndpointHost} · 模型 {m.Model} · {(m.IsMock ? "离线演示模式（Mock，不访问网络）" : "在线模型")}", Ui.Muted, Color.FromArgb("#EEF2F5"));
+            SetBanner($"当前保存的配置：{m.EndpointHost} · 模型 {m.Model} · {(m.IsMock ? "离线演示模式（Mock，不访问网络）" : "在线模型")}", Ui.Muted, Ui.NeutralSoft2);
         }
         finally
         {
@@ -212,13 +212,13 @@ public sealed class ModelConfigView : BaseView
         var p = Presets[idx];
         if (p.BaseUrl.Length == 0)
         {
-            SetBanner("自定义模式：请手动填写 API 地址与模型名称（需为 OpenAI 兼容接口）。", Ui.Muted, Color.FromArgb("#EEF2F5"));
+            SetBanner("自定义模式：请手动填写 API 地址与模型名称（需为 OpenAI 兼容接口）。", Ui.Muted, Ui.NeutralSoft2);
             return;
         }
         _baseUrl.Text = p.BaseUrl;
         if (string.IsNullOrWhiteSpace(_model.Text) || Presets.Any(x => x.Model == _model.Text.Trim()))
             _model.Text = p.Model;
-        SetBanner($"已填入预设：{p.Name}。密钥不会随预设改变；请按需填写并点击“保存配置”。", Ui.Muted, Color.FromArgb("#EEF2F5"));
+        SetBanner($"已填入预设：{p.Name}。密钥不会随预设改变；请按需填写并点击“保存配置”。", Ui.Muted, Ui.NeutralSoft2);
     }
 
     private void UpdateKeyHint()
@@ -288,7 +288,7 @@ public sealed class ModelConfigView : BaseView
     private async void OnTestClicked(object? sender, EventArgs e)
     {
         _testBtn.IsEnabled = false;
-        SetBanner("正在测试连接（发送一个极短的探针请求）…", Ui.Muted, Color.FromArgb("#EEF2F5"));
+        SetBanner("正在测试连接（发送一个极短的探针请求）…", Ui.Muted, Ui.NeutralSoft2);
         try
         {
             ModelConfig model;

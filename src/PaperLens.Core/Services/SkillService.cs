@@ -58,12 +58,36 @@ public sealed class SkillService
     private readonly AppPaths _paths;
     private readonly FileLog _log;
 
+    /// <summary>v1.0.0 内置的旧默认提示词技能；升级到 CCFA 默认后从工作区 builtin-skills/ 清理，避免旧提示词继续注入。</summary>
+    public static readonly string[] LegacyBuiltinFolderNames = { "benchmark-focus", "evidence-audit", "architecture-mapper" };
+
     public SkillService(AppPaths paths, FileLog log)
     {
         _paths = paths;
         _log = log;
         try { EnsureBuiltinFiles(); }
         catch (Exception ex) { _log.Warn("释放内置技能文件失败：" + ex.Message); }
+        try { RemoveLegacyBuiltinSkills(); }
+        catch (Exception ex) { _log.Warn("清理旧内置技能失败：" + ex.Message); }
+    }
+
+    /// <summary>移除 v1.0.0 遗留在工作区 builtin-skills/ 的旧默认提示词技能（用户自制/已安装技能不受影响）。</summary>
+    public void RemoveLegacyBuiltinSkills()
+    {
+        foreach (var folder in LegacyBuiltinFolderNames)
+        {
+            var dir = Path.Combine(_paths.BuiltinSkillsDir, folder);
+            if (!Directory.Exists(dir)) continue;
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+                _log.Info("已移除 v1.0.0 旧内置提示词技能：" + folder + "（默认提示词已替换为 CCFA-Skills 编译版本）。");
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"移除旧内置技能目录失败（{folder}）：{ex.Message}");
+            }
+        }
     }
 
     public static string InstalledSkillsRoot =>
@@ -482,6 +506,8 @@ public sealed class SkillService
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
+            // 子进程 stdin/stdout 统一使用无 BOM 的 UTF-8，避免中文 Windows 上按系统 ANSI 代码页编码导致子进程解码失败。
+            StandardInputEncoding = new UTF8Encoding(false),
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };

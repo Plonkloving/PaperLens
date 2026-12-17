@@ -21,9 +21,9 @@ internal static partial class Program
         {
             Status = 200,
             Body = ChatJson(
-                "## 1. 论文概览与问题设定\n\n- 本地模拟模型返回的分析内容。\n\n" +
-                "## 8. 消融实验对照表\n\n| 模块 | 设置 |\n|---|---|\n| 基线 | 无 |\n| 改进 | 有 |\n\n" +
-                "## 9. 局限性与未来方向\n\n- 示例局限性。",
+                "## 1. 审读范围与材料核验\n\n- 本地模拟模型返回的分析内容。\n\n" +
+                "## 4. 方法机制与主张—证据矩阵\n\n| 主张 ID | 主张内容 | 支撑证据 | 原文定位 | 证据等级 | 是否充分 | 缺口或反例 |\n|---|---|---|---|---|---|---|\n| C-1 | 示例主张 | 表 II | 第 4.1 节 | [A 原文明确] | 待核验 | 示例缺口 |\n\n" +
+                "## 9. 原文依据索引\n\n- 示例索引。",
                 "smoke-model", 40, 80)
         });
         SetModel(c, okSrv.BaseUrl, "smoke-model", "sk-local-test", retryCount: 0);
@@ -50,7 +50,7 @@ internal static partial class Program
             Check("成功任务不可重试也不可取消", d1 is not null && !d1.CanRetry && !d1.CanCancel);
 
             var saved = d1?.ResultId is null ? null : await c.Results.GetAsync(d1.ResultId);
-            Check("任务产物保存到结果库", saved is not null && saved.Markdown.Contains("论文概览") && saved.Markdown.Contains("消融实验对照表"));
+            Check("任务产物保存到结果库", saved is not null && saved.Markdown.Contains("审读范围与材料核验") && saved.Markdown.Contains("主张—证据矩阵"));
             Check("真实 HTTP 分析记录 tokens、模型名与端点主机",
                 saved is not null && saved.Record.PromptTokens == 40 && saved.Record.CompletionTokens == 80 &&
                 saved.Record.Model == "smoke-model" && !saved.Record.IsMock && saved.Record.EndpointHost == "127.0.0.1",
@@ -199,7 +199,7 @@ internal static partial class Program
             $"{mdOutcome.SizeBytes} 字节");
         Check("Markdown 导出含元数据、分隔线与正文",
             mdText.Contains("**模型**") && mdText.Contains("**生成时间**") && mdText.Contains("**调用技能**") &&
-            mdText.Contains("\n---\n") && mdText.Contains("## 1. 论文概览与问题设定") && mdText.Contains("```mermaid"),
+            mdText.Contains("\n---\n") && mdText.Contains("## 1. 审读范围与材料核验") && mdText.Contains("```mermaid") && mdText.Contains("## 10. 模型架构图（Mermaid）"),
             $"len={mdText.Length}");
         Check("Mock 结果在 Markdown 导出中带离线演示提示", mdText.Contains("离线演示（Mock）输出"));
 

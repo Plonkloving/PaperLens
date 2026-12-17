@@ -112,9 +112,9 @@ public sealed class LibraryView : BaseView
     {
         var pills = new HorizontalStackLayout { Spacing = 6, VerticalOptions = LayoutOptions.Center };
         pills.Add(Ui.Pill(paper.FileType.TrimStart('.').ToUpperInvariant(), Ui.AccentDark, Ui.AccentSoft));
-        if (!string.IsNullOrWhiteSpace(paper.Year)) pills.Add(Ui.Pill(paper.Year!, Ui.Muted, Color.FromArgb("#ECEFF1")));
-        if (!string.IsNullOrWhiteSpace(paper.Doi)) pills.Add(Ui.Pill("DOI", Ui.InkSoft, Color.FromArgb("#E8EEF3")));
-        if (!string.IsNullOrWhiteSpace(paper.ArxivId)) pills.Add(Ui.Pill("arXiv " + paper.ArxivId, Ui.InkSoft, Color.FromArgb("#E8EEF3")));
+        if (!string.IsNullOrWhiteSpace(paper.Year)) pills.Add(Ui.Pill(paper.Year!, Ui.Muted, Ui.NeutralSoft));
+        if (!string.IsNullOrWhiteSpace(paper.Doi)) pills.Add(Ui.Pill("DOI", Ui.InkSoft, Ui.NeutralSoft2));
+        if (!string.IsNullOrWhiteSpace(paper.ArxivId)) pills.Add(Ui.Pill("arXiv " + paper.ArxivId, Ui.InkSoft, Ui.NeutralSoft2));
 
         var titleRow = new Grid
         {

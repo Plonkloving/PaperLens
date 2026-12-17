@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PaperLens.Core.Services;
 
@@ -38,15 +39,17 @@ public sealed class FileLog
         }
     }
 
-    /// <summary>避免意外把 Bearer 令牌写入日志。</summary>
-    private static string Redact(string text)
+    /// <summary>避免意外把 Bearer 令牌、OAuth 授权码/token、AppSecret/API Key 等敏感信息写入日志。</summary>
+    public static string Redact(string text)
     {
         if (string.IsNullOrEmpty(text)) return text;
-        var idx = text.IndexOf("Bearer ", StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return text;
-        var rest = text[(idx + 7)..];
-        var end = rest.IndexOfAny(new[] { ' ', '"', '\'', '\r', '\n' });
-        if (end < 0) return text[..(idx + 7)] + "***";
-        return text[..(idx + 7)] + "***" + rest[end..];
+        var result = Regex.Replace(text, @"(Bearer\s+)[^\s""',;]+", "$1***", RegexOptions.IgnoreCase);
+        // URL 查询参数中的敏感字段（access_token=...、refresh_token=...、client_secret=...、code=...、appkey=...）
+        result = Regex.Replace(result, @"(?i)\b(access_token|refresh_token|client_secret|client_id|appkey|app_key|app_secret|appsecret|secret_key|api_key|apikey|authorization_code|code)=([^&\s""']+)", "$1=***");
+        // JSON 字符串字段（"access_token": "..." 等）
+        result = Regex.Replace(result, "(?i)(\"(?:access_token|refresh_token|client_secret|appsecret|app_secret|secret_key|api_key|apikey|authorization)\"\\s*:\\s*\")[^\"]*(\")", "$1***$2");
+        // 百度网盘 dlink 的 sign 参数（下载签名）
+        result = Regex.Replace(result, @"(?i)\b(sign)=([^&\s""']+)", "$1=***");
+        return result;
     }
 }

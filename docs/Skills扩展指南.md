@@ -1,14 +1,15 @@
 # PaperLens Skills 扩展指南
 
-> 相关源码：`src/PaperLens.Core/Services/SkillService.cs`、`src/PaperLens.Core/Services/PromptComposer.cs`
+> 对应版本：1.1.0。相关源码：`src/PaperLens.Core/Services/SkillService.cs`、`src/PaperLens.Core/Services/PromptComposer.cs`、`src/PaperLens.Core/Services/CcfaPackService.cs`
 > 可运行示例：`examples/skills/citation-check/`
+> 默认提示词（CCFA 模板/提示词）与技能扩展是两套机制：默认提示词随程序集内嵌，不通过技能目录加载。详见 `docs/CCFA提示词与技能包.md`。
 
 ## 1. 机制概述
 
 PaperLens 在单篇分析与多篇对比前，会自动发现并调用“与论文阅读相关”的技能（Skill），把技能产出的指引或核查结果注入分析提示词，从而让模型在生成模板化报告时遵循额外的核查清单或引用外部工具输出。
 
-- **优先复用已有技能**：自动识别本机已安装的 WorkBuddy / CodeBuddy 论文阅读技能（如 `arxiv-reader`），无需改动；同时内置 3 个论文精读核查技能。
-- **不阻断主流程**：技能只是增强项。某个技能未启用、不匹配、执行失败或超时，仅在结果元数据的“调用技能 / 技能提示”中记录“未生效：名称（原因）”，分析仍照常完成。
+- **默认提示词已内置**：v1.1.0 起，单篇与对比模板、追问/批判/复现提示词全部编译自 CCFA-Skills v0.13.0（MIT），不再依赖 v1.0.0 的 3 个内置提示词技能。v1.0.0 的 `builtin.benchmark-focus`、`builtin.evidence-audit`、`builtin.architecture-mapper` 已移除，启动时会清理工作区 `builtin-skills\` 下对应的旧目录，避免旧提示词继续注入。
+- **技能只做增强**：自动识别本机已安装的 WorkBuddy / CodeBuddy 论文阅读技能（如 `arxiv-reader`），也支持放在数据目录 `skills\`、额外技能目录或 `builtin-skills\` 的自定义技能。某个技能未启用、不匹配、执行失败或超时，仅在结果元数据的“调用技能 / 技能说明”中记录“未生效：名称（原因）”，分析仍照常完成。
 - **两种模式**：
   - `prompt`：把技能正文（`skill.json` 的 `prompt` 字段，缺省取 `SKILL.md` 正文）注入系统提示词；
   - `process`：以子进程方式运行外部命令（Python / PowerShell / cmd / 可执行文件），通过 stdin 传入任务 JSON，从 stdout 或输出文件读取 Markdown 结果。
@@ -22,7 +23,7 @@ PaperLens 在单篇分析与多篇对比前，会自动发现并调用“与论�
    │     ├─ prompt  ：输出 = PromptText（≤9000 字符）
    │     └─ process ：启动子进程 → 写 stdin JSON → 读取 stdout / outputFile → 截断（≤16000 字符）
    │
-   ├─ 成功 → Results（注入提示词“已启用的论文阅读技能”块）
+   ├─ 成功 → Results（注入提示词“已启用的论文阅读技能”块，位于 CCFA 默认模板之后）
    └─ 失败 → Warnings（仅记录，不抛出）
 ```
 
@@ -30,14 +31,15 @@ PaperLens 在单篇分析与多篇对比前，会自动发现并调用“与论�
 
 | 来源（`origin`） | 标签 | 扫描位置 | 说明 |
 |---|---|---|---|
-| `builtin` | 系统内置 | `<数据目录>\builtin-skills\<folder>\`（由内嵌资源释放） | 3 个内置技能；发布包自带 |
-| `user-data` | 应用数据目录 | `<数据目录>\skills\<folder>\` | 与内置技能同 Id 时覆盖内置（便于自定义内置技能） |
+| `builtin` | 系统内置 | `<数据目录>\builtin-skills\<folder>\` | 当前版本**未随包提供内置技能**（`Resources/Skills/` 已随 CCFA 默认提示词替换而删除）；该目录仍会被扫描并标记为“内置”，可放置团队共享技能。启动时会清理 v1.0.0 遗留的 `benchmark-focus`、`evidence-audit`、`architecture-mapper` 三个旧目录 |
+| `user-data` | 应用数据目录 | `<数据目录>\skills\<folder>\` | 与内置技能同 Id 时覆盖内置 |
 | `extra` | 自定义目录 | `config.json` → `skills.extraRoots` 中每个根目录的直接子目录 | 与已有技能同 Id 时覆盖；每个子目录含 `skill.json` 或 `SKILL.md` 即被识别 |
 | `installed` | 用户已安装 | `%USERPROFILE%\.workbuddy-ai\skills\<folder>\`、`%USERPROFILE%\.codebuddy\skills\<folder>\` | 受 `skills.enableInstalledSkills` 开关控制；**不覆盖**已存在的同 Id 技能 |
 
 - 技能目录中只要存在 `skill.json` 或 `SKILL.md` 之一即被加载；两者同时存在时以 `skill.json` 的字段优先，`SKILL.md` 正文作为 `prompt` 的缺省值。
-- 每次分析时重新加载（`LoadSkills`），也可在“系统设置 → 技能扩展”中点击“重新扫描”。
+- 每次分析时重新加载（`LoadSkills`），也可在“设置 → 技能扩展”中点击“重新扫描技能”。
 - 单个来源扫描或解析失败只记录警告日志并跳过，不影响其他技能。
+- CCFA 参考文件（`ccfa\ccfa-pack.json`、`ccfa\LICENSE`）只用于溯源与清单展示，**不是**可调用技能，不需要也不应复制到 `skills\`；默认模板与提示词已经内嵌对应规则。
 
 ## 3. 技能清单：`skill.json` 字段
 
@@ -95,27 +97,29 @@ PaperLens 在单篇分析与多篇对比前，会自动发现并调用“与论�
 |---|---|
 | `*`、`all`、`any` | 任意单篇与多篇任务 |
 | `single`、`single:*` | 任意单篇分析（模板一 / 模板二 / 自定义） |
-| `single:template1` | 单篇分析 + 模板一 |
-| `single:template2` | 单篇分析 + 模板二 |
+| `single:template1` | 单篇分析 + 模板一（审读与证据核验） |
+| `single:template2` | 单篇分析 + 模板二（审读与复现蓝图） |
 | `single:custom` | 单篇分析 + 自定义提示词 |
 | `template:<模板id>` | 等价于 `single:<模板id>` |
 | `compare`、`comparison`、`compare:*` | 多篇对比任务（仅对对比任务生效） |
 | 未声明（空数组） | 若 `paperReading` 为真，默认匹配全部任务 |
 
-内置技能的实际配置：
+### v1.0.0 内置技能的处理
 
-| 技能 | Id | 优先级 | appliesTo |
-|---|---|---|---|
-| 数据集与基准对齐核查 | `builtin.benchmark-focus` | 10 | `single:template1`、`single:template2`、`compare` |
-| 实证核验与开源审查 | `builtin.evidence-audit` | 20 | `single:template1`、`single:template2`、`compare` |
-| 架构图与张量流重绘 | `builtin.architecture-mapper` | 30 | `single:template2` |
+| 旧内置技能 | v1.0.0 的 Id | v1.1.0 处理 |
+|---|---|---|
+| 数据集与基准对齐核查 | `builtin.benchmark-focus` | 已移除；启动时删除工作区 `builtin-skills\benchmark-focus` |
+| 实证核验与开源审查 | `builtin.evidence-audit` | 已移除；启动时删除 `builtin-skills\evidence-audit` |
+| 架构图与张量流重绘 | `builtin.architecture-mapper` | 已移除；启动时删除 `builtin-skills\architecture-mapper` |
+
+这三个目录中的旧提示词与 CCFA 默认模板的规则重叠或口径不一致，因此不再加载。如果确实需要额外核查，请在 `skills\` 或 `extraRoots` 中创建自己的技能，并在 `appliesTo` 中精确限定模板。
 
 ## 5. 选择、排序与注入
 
 1. **过滤**：`Enabled && IsPaperReading && MatchesTask(skill, taskType, templateId)`；另外任务未开启 `analysis.useSkills` 时全部跳过。
 2. **排序**：`Priority` 升序 → 来源顺序（builtin 0 ＜ user-data 1 ＜ extra 2 ＜ installed 3）→ 名称（当前区域文化排序）。
 3. **执行**：按排序逐个串行执行；`OperationCanceledException`（任务取消）向外传播，其余异常记为失败警告。
-4. **注入**：全部成功结果通过 `PromptComposer.BuildSkillBlock` 拼成如下系统提示词段落，追加在模板正文之后：
+4. **注入**：全部成功结果通过 `PromptComposer.BuildSkillBlock` 拼成如下系统提示词段落，追加在 CCFA 默认模板正文之后：
 
 ```markdown
 # 已启用的论文阅读技能（优先遵循；若与本提示的证据纪律冲突，以本提示为准）
@@ -125,7 +129,7 @@ PaperLens 在单篇分析与多篇对比前，会自动发现并调用“与论�
 技能输出正文（prompt 正文 / process stdout）
 ```
 
-5. **记录**：结果元数据 `ResultRecord` 中保存 `SkillsUsed`（是否有任一技能生效）、`UsedSkills`（生效技能名称）、`SkillNotes`（“已调用：…｜未生效：名称（原因）…”）；导出文档的“调用技能”元信息与“注意”会体现这些内容。
+5. **记录**：结果元数据 `ResultRecord` 中保存 `SkillsUsed`（是否有任一技能生效）、`UsedSkills`（生效技能名称）、`SkillNotes`（“已调用：…｜未生效：名称（原因）…”）；导出文档的“调用技能”元信息与“注意”会体现这些内容。CCFA 默认提示词的使用另记录在 `CcfaPackVersion` 与 `CcfaSkills` 字段，两者互不混淆。
 
 ## 6. process 模式协议
 
@@ -141,7 +145,7 @@ PaperLens 在单篇分析与多篇对比前，会自动发现并调用“与论�
 - 含路径分隔符（`/` 或 `\`）的相对 `command` 基于技能所在目录解析；不含分隔符的命令（如 `python`、`node`、`my-tool.exe`）从 PATH 查找。
 - 工作目录：技能所在目录（不存在时回退到数据目录根）。
 - 参数以 `ProcessStartInfo.ArgumentList` 逐项传递（不拼接 shell 字符串）；`args` 与 `env` 值中的 `{skillDir}`、`{templateId}`、`{taskType}` 占位符会被替换。
-- 子进程标准输入/输出/错误均重定向为 UTF-8，且强制设置 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`。
+- 子进程标准输入/输出/错误均重定向为 UTF-8（含 `StandardInputEncoding = new UTF8Encoding(false)`，避免 Windows 默认 ANSI 代码页导致中文乱码/解码异常），并强制设置 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`。
 
 ### 6.2 stdin 任务 JSON
 
@@ -150,7 +154,7 @@ PaperLens 在单篇分析与多篇对比前，会自动发现并调用“与论�
   "skill": { "id": "local.citation-check", "name": "引用元数据完整性核查", "mode": "process" },
   "taskType": "single",
   "templateId": "template1",
-  "templateName": "模板一 · 深度精读与实证核验",
+  "templateName": "模板一 · 审读与证据核验",
   "prompt": "用户补充要求或自定义提示词（无则为空串）",
   "paperIds": ["32位hex"],
   "paperTitles": ["论文标题"],
@@ -169,8 +173,8 @@ PaperLens 在单篇分析与多篇对比前，会自动发现并调用“与论�
 ```
 
 - `taskType`：`single`（单篇）或 `compare`（多篇对比）。
-- 单篇任务：`papers` 为 1 篇论文记录，`paperIds`/`paperTitles` 与之对应。
-- 对比任务：`papers` 与 `paperIds` 为空数组，`paperTitles` 为来源单篇结果涉及的论文标题（去重）；`templateId` 为 `compare`。外部技能在对比任务中可据 `paperTitles` 提供通用核查清单，`papers` 为空时脚本不应报错。
+- 单篇任务：`papers` 为 1 篇论文记录，`paperIds`/`paperTitles` 与之对应；`templateId` 为 `template1` / `template2` / `custom`。
+- 对比任务：`papers` 与 `paperIds` 为空数组，`paperTitles` 为来源结果涉及的论文标题（去重）；`templateId` 为 `compare`。外部技能在对比任务中可据 `paperTitles` 提供通用核查清单，`papers` 为空时脚本不应报错。
 - `authors` 为字符串数组；`year`、`doi`、`arxivId`、`abstract` 可能为 `null`。
 - 写入后立即关闭 stdin。
 
@@ -230,32 +234,34 @@ if __name__ == "__main__":
 # 1) 复制到数据目录（默认 %LOCALAPPDATA%\PaperLens，按实际数据目录调整）
 Copy-Item -Recurse .\examples\skills\citation-check "$env:LOCALAPPDATA\PaperLens\skills\"
 
-# 2) 在“系统设置 → 技能扩展”点击“重新扫描”，应看到来源为“应用数据目录”的“引用元数据完整性核查”
+# 2) 在“设置 → 技能扩展”点击“重新扫描技能”，应看到来源为“应用数据目录”的“引用元数据完整性核查”
 
 # 3) 单独测试脚本协议
 '{"taskType":"single","papers":[{"title":"示例","authors":["张三"],"year":"2024","doi":"10.1000/x","abstract":"摘要"}]}' | python .\examples\skills\citation-check\check_citations.py
 ```
 
-运行一次单篇分析后，结果详情或导出文档的“调用技能”中应包含“引用元数据完整性核查”，正文中的“原文依据索引/证据缺口”部分会参考其核对表。
+运行一次单篇分析后，结果详情或导出文档的“调用技能”中应包含“引用元数据完整性核查”，正文会参考其核对表（该核查表会追加在 CCFA 默认 9 节模板之后；如需它影响某一节，可在补充要求中说明）。
 
 ## 8. prompt 模式技能编写要点
 
-- 在 `SKILL.md` 正文（或 `prompt` 字段）中直接写“要模型额外执行的核查清单/输出要求”，如内置的 `benchmark-focus`、`evidence-audit`、`architecture-mapper`。
-- 正文应简洁、可执行、与模板证据纪律一致（`[A]/[B]/[C]/[D]` 证据等级与原文位置）；超过 9000 字符会截断中段。
+- 在 `SKILL.md` 正文（或 `prompt` 字段）中直接写“要模型额外执行的核查清单/输出要求”，例如放在数据目录 `skills\` 下的固定核查清单技能。
+- 正文应简洁、可执行、与默认模板证据纪律一致（`[A]/[B]/[C]/[D]` 证据等级与原文定位）；超过 9000 字符会截断中段。
 - 适合作为固定检查表的技能用 prompt 模式；需要读取外部文件、调用脚本、检索或做确定性计算的场景用 process 模式。
 
 ## 9. 与已安装 WorkBuddy skills 的兼容
 
 - 应用会扫描 `%USERPROFILE%\.workbuddy-ai\skills\<folder>\` 与 `%USERPROFILE%\.codebuddy\skills\<folder>\`；只要目录含 `SKILL.md`（带 `---` front matter 的 `name`/`description`/`version`）或 `skill.json` 即被加载，来源标记为“用户已安装”。
-- 已安装技能的 `name`/`description`/`tags` 或目录名命中论文阅读关键词时自动判定为论文阅读技能；未声明 `appliesTo` 时默认参与全部单篇与对比任务（按 `priority` 默认 50 排在内置技能之后）。
-- 本机已验证可识别 `arxiv-reader`；如某个已安装技能并非论文阅读用途（例如写作、表格类），可在“系统设置”中关闭其开关（写入 `disabledSkillIds`），或关闭 `enableInstalledSkills`。
+- 已安装技能的 `name`/`description`/`tags` 或目录名命中论文阅读关键词时自动判定为论文阅读技能；未声明 `appliesTo` 时默认参与全部单篇与对比任务（按 `priority` 默认 50 排在内置/数据目录/额外目录技能之后）。
+- 本机已验证可识别 `arxiv-reader`；如某个已安装技能并非论文阅读用途（例如写作、表格类），可在“设置 → 技能扩展”中关闭其开关（写入 `disabledSkillIds`），或关闭 `enableInstalledSkills`。
+- `ccf-*` 等 CCFA 参考文件不会出现在技能列表中；它们在 CCFA 层面已被编译进默认模板/提示词。
 
 ## 10. 故障排查
 
 | 现象 | 排查 |
 |---|---|
 | 设置页看不到某技能 | 目录中需有 `skill.json` 或 `SKILL.md`；额外目录需加入“额外技能目录”后重新扫描；检查 `skill.json` 是否为合法 JSON（解析失败只记日志并跳过） |
-| 技能未被调用 | 检查 `analysis.useSkills`、技能开关、`paperReading` 判定与 `appliesTo` 是否匹配当前模板（例如 `architecture-mapper` 仅模板二） |
+| 技能未被调用 | 检查 `analysis.useSkills`、技能开关、`paperReading` 判定与 `appliesTo` 是否匹配当前模板（例如 `appliesTo` 只写了 `single:template2`，当前跑的却是模板一或对比） |
 | 结果中显示“未生效：xxx（…）” | 查看 `<数据目录>\logs\app-*.log` 中“技能未生效”一行；常见原因：未安装 Python、脚本抛异常（看 stderr 摘要）、超时、输出为空、未配置 command |
-| 中文输出乱码 | process 模式已强制 UTF-8；脚本内部请使用 `sys.stdin.buffer`/UTF-8 读写文件 |
+| 中文输出乱码或解码报错 | process 模式已强制 stdin/stdout/stderr 为 UTF-8 并设置 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`；脚本内部请使用 `sys.stdin.buffer`/UTF-8 读写文件 |
 | 技能输出过长 | 单技能输出上限 16000 字符，中段截断；请让脚本输出精炼的核查表 |
+| 升级后旧的三条“内置技能”不见了 | 预期行为：v1.0.0 旧内置提示词技能已移除，规则已并入 CCFA 默认模板；如需额外核查请自建技能 |

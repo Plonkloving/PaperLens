@@ -18,10 +18,10 @@ public sealed class App : Application
         var window = new Window(new MainPage(_services))
         {
             Title = AppPaths.AppName,
-            Width = 1340,
-            Height = 880,
-            MinimumWidth = 1120,
-            MinimumHeight = 720
+            Width = 1440,
+            Height = 900,
+            MinimumWidth = 1180,
+            MinimumHeight = 740
         };
         window.Destroying += (_, _) =>
         {
